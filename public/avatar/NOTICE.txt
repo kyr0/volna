@@ -1,0 +1,21 @@
+Volna animated tutors and fallback portraits
+
+Anya   tutor.glb  poster.webp
+Maxim  male.glb   male.webp
+
+Both fictional adult tutors derive from the MPFB avatar in the TalkingHead
+project by Mika Suominen.
+https://github.com/met4citizen/TalkingHead/blob/7dfb8c08d76ade04d399c9f93347d606cfa426f1/avatars/mpfb.glb
+The project explicitly designates mpfb.glb as CC0 1.0.
+https://github.com/met4citizen/TalkingHead/blob/7dfb8c08d76ade04d399c9f93347d606cfa426f1/README.md#L371
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The original model was made in Blender with MPFB and MakeHuman assets.
+Volna reshapes the face, neck and shoulders, adds hair geometry attached to
+the head bone, and adjusts the skin, eyes, brows and clothing. Anya has
+long, blonde hair. Maxim has swept brown hair and beard stubble. Each still
+portrait renders the corresponding articulated model with Three.js.
+
+The busts retain the facial morph targets for expressions and speech.
+Unused morphs and lower body geometry are removed. The assets use WebP and
+PNG textures, simplified geometry, quantization and Meshopt compression.

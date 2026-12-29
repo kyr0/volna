@@ -1,0 +1,40 @@
+{
+  "name": "volna",
+  "description": "Russian conversation and spaced retrieval with a real-time tutor, running on Defuss Backplane.",
+  "private": true,
+  "type": "module",
+  "version": "0.4.0",
+  "packageManager": "bun@1.5.0",
+  "author": "Aron Homberg",
+  "license": "UNLICENSED",
+  "scripts": {
+    "postinstall": "bun scripts/voices.ts",
+    "build": "bun scripts/build.ts",
+    "start": "bun dist/server.js",
+    "dev": "bun run build && bun run start",
+    "test": "bun test ./test",
+    "lint": "tsc --noEmit && oxlint --deny-warnings src scripts test vendor/defuss-backplane/src/russian",
+    "build:static": "bun scripts/build.ts --static"
+  },
+  "dependencies": {
+    "defuss-shadcn": "0.10.2",
+    "defuss-vad": "2.0.3",
+    "defuss-query": "0.2.1",
+    "defuss-morph": "0.3.1",
+    "defuss-db": "3.3.0",
+    "defuss-dbsonl": "0.9.0",
+    "defuss-dson": "1.5.1",
+    "lucide": "1.8.0",
+    "three": "0.180.0",
+    "@fontsource-variable/manrope": "5.2.8",
+    "defuss-store": "0.1.0"
+  },
+  "devDependencies": {
+    "@twemoji/svg": "15.0.0",
+    "@types/bun": "1.5.0",
+    "@types/three": "0.180.0",
+    "oxlint": "1.94.0",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}
