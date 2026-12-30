@@ -13,7 +13,7 @@ export function startServer({ port, root, publicDir, providers }: Options) {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "microphone=(self), camera=()",
     "Content-Security-Policy":
-      "default-src 'self'; connect-src 'self' blob: ws://localhost:* ws://127.0.0.1:*; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; connect-src 'self' blob: https://huggingface.co https://*.hf.co ws://localhost:* ws://127.0.0.1:*; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
   }
   const json = (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { ...headers, "cache-control": "no-store" } })

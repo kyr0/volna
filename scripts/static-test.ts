@@ -1,3 +1,4 @@
+import { primeSilero } from "./silero-cache"
 import { chromium } from "playwright-core"
 import { strict as assert } from "node:assert"
 import { resolve } from "node:path"
@@ -53,6 +54,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
   args: [
     "--disable-webgl",
+    "--disable-webgpu",
     "--use-fake-ui-for-media-stream",
     "--use-fake-device-for-media-stream",
     "--use-file-for-fake-audio-capture=" + mic,
@@ -72,12 +74,20 @@ try {
       .first()
       .click()
   await p.goto(pageServer.url.origin + "/volna/")
+  await primeSilero(p)
   await p.waitForSelector("#lesson-composer")
   await click("save-0")
   await p.waitForSelector('[data-action="save-0"][aria-pressed=true]')
   await p.reload()
   await p.waitForSelector('[data-action="save-0"][aria-pressed=true]')
   console.log("Review restored")
+  await click("chat")
+  assert.equal(await p.inputValue("#chat-engine"), "local")
+  await click("load-model")
+  await p.waitForSelector("#intro [role=alert]")
+  assert.match(await p.innerText("#intro [role=alert]"), /WebGPU/)
+  assert.equal(calls.length, 0)
+  await click("lessons")
   await click("settings")
   for (const service of ["LLM", "ASR", "TTS"]) {
     const field = p.locator("#provider-" + service + "_URL")
@@ -98,6 +108,13 @@ try {
   await p.press("#message", "Enter")
   await p.waitForFunction(() => document.querySelector("#log")?.textContent?.includes("Как дела?"))
   await p.waitForSelector('[data-action="stop"]', { state: "detached" })
+  await p.fill("#message", "private draft")
+  await p.selectOption("#chat-engine", "local")
+  await p.waitForSelector("[data-action=load-model]")
+  assert(!(await p.innerText("#log")).includes("Как дела?"))
+  await p.selectOption("#chat-engine", "api")
+  assert((await p.innerText("#log")).includes("Как дела?"))
+  assert.equal(await p.inputValue("#message"), "")
   assert(calls.includes("/asr") && calls.includes("/llm") && calls.includes("/tts"))
   await click("settings")
   await p.check("#remember-keys")

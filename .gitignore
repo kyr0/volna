@@ -14,3 +14,16 @@ __pycache__/
 .env.local
 .env.*.local
 public/voice/
+
+# Model weights belong in the browser cache only.
+*.gguf
+*.onnx
+*.onnx_data
+*.onnx.data
+*.safetensors
+*.tflite
+*.pt
+*.pth
+*.bin
+*.ckpt
+*.mlmodel

@@ -508,23 +508,98 @@ h1 {
   white-space: normal;
   min-height: 42px;
 }
-.exchange p {
-  width: fit-content;
-  max-width: 88%;
-  padding: 12px 18px;
-  border-radius: 16px;
+.chat-head {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#chat-engine.select {
+  width: auto;
+  min-width: 0;
+  color: var(--secondary-foreground);
+  background-color: var(--secondary);
+  border-color: transparent;
+  font-weight: 750;
+}
+#panel .chat-role {
+  padding: 0.6rem 1.5rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+#log .exchange {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+#log .message-content {
+  max-width: 90%;
+  min-width: 0;
+}
+#log .bubble-content {
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px 15px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  background: var(--muted);
+  color: var(--foreground);
+}
+#log .exchange p {
   white-space: pre-wrap;
 }
-.exchange p:first-child {
-  margin-left: auto;
+#log .message[data-align="end"] .bubble-content {
   background: var(--secondary);
-  color: var(--secondary-foreground);
-  border-bottom-right-radius: 4px;
+  color: var(--accent-foreground);
 }
-.exchange p:last-child {
-  margin-top: 15px;
-  background: var(--muted);
-  border-bottom-left-radius: 4px;
+#log .bubble-content p + p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+#log .message-header {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#log .message-header small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+#log [data-action^="gloss-"] {
+  align-self: flex-start;
+  font-size: 13px;
+  gap: 6px;
+  color: var(--secondary-foreground);
+  min-height: 34px;
+}
+#log [data-action^="gloss-"] svg {
+  width: 16px;
+  height: 16px;
+}
+#intro.model-setup small,
+#intro .progress-field {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  max-width: 320px;
+}
+#intro .progress-field {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+#intro .progress {
+  width: 100%;
+}
+#intro.model-setup [role="alert"] {
+  color: var(--destructive);
+  font-weight: 650;
+}
+#subtitles .local-sub {
+  font-size: clamp(14px, 3cqw, 20px);
+  margin-top: 8px;
+  display: block;
+}
+#panel .model-setup {
+  padding-block: 10px;
 }
 #composer .input {
   height: 48px;

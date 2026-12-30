@@ -1,3 +1,4 @@
+import type { Turn } from "./local/tutor"
 import { browser } from "./runtime"
 import { Dialogue, teachers, version, type Teacher } from "./learning/dialogue"
 import { alternatives, exercise, initialMode, modes, rotation } from "./learning/practice"
@@ -35,6 +36,10 @@ import {
   Headphones,
   ArrowLeft,
   CheckCircle2,
+  Cpu,
+  Download,
+  Power,
+  Languages,
 } from "lucide"
 import {
   lessons,
@@ -87,6 +92,10 @@ const icons = {
   Headphones,
   ArrowLeft,
   CheckCircle2,
+  Cpu,
+  Download,
+  Power,
+  Languages,
 }
 type Icon = keyof typeof icons
 export const icon = (name: Icon) =>
@@ -115,7 +124,6 @@ const set = (target: string, html: string) => {
 export const player = new Playback()
 export type Page = "lessons" | "chat" | "vocab"
 export const pages: Page[] = ["lessons", "chat", "vocab"]
-type Exchange = { user: string; reply: string }
 const selected = Math.max(
   0,
   lessons.findIndex((l) => l.id === localStorage.getItem("lesson")),
@@ -155,7 +163,11 @@ export const s = {
   live: "",
   heard: "",
   recording: false,
-  messages: [] as Exchange[],
+  messages: [] as Turn[],
+  local: localStorage.getItem("volna:chat") !== "api",
+  model: "idle" as "idle" | "loading" | "ready",
+  modelCached: false,
+  modelError: "",
   custom: [] as Phrase[],
   chatDeck: [] as Phrase[],
   previousForms: new Set<string>(),
@@ -199,6 +211,7 @@ export function nav() {
   let eyebrow = t("SPEAKING PRACTICE", "SPRECHTRAINING"),
     title = t("Free chat", "Freier Chat"),
     controls = btn("reset", icon("RotateCcw") + t("New chat", "Neuer Chat"), "outline")
+  if (s.page === "chat" && s.local) eyebrow = t("LOCAL CHAT · A1–A2", "LOKALER CHAT · A1–A2")
   if (s.page === "lessons") {
     eyebrow =
       t("LESSON ", "LEKTION ") +
@@ -263,6 +276,15 @@ export function stage() {
       : isChat && !s.messages.length
         ? t("Let’s talk!", "Lass uns reden!")
         : ""
+  if (isChat && s.local) {
+    const gloss = s.messages.at(-1)
+    const native = gloss && !gloss.hidden ? gloss.translations?.[s.lang] : sub
+    set(
+      "#overlay",
+      `<div id="subtitles"><div lang="ru" id="russian">${esc(ru)}</div>${native ? `<span class="local-sub" lang="${s.lang}">${esc(native)}</span>` : ""}</div><div id="transport" class="flex items-center justify-center">${badge("LFM2.5 · 230M")}</div>`,
+    )
+    return
+  }
   const prev = ib(
     "prev",
     "SkipBack",
@@ -701,38 +723,98 @@ function refreshTrainer(form: Trainer, p: Phrase) {
   const next = form.querySelector<HTMLButtonElement>('[data-questionnaire="next"]')!
   next.disabled = !!s.live || s.checking || s.grading
 }
-export function transcript() {
-  const html = s.messages
-    .map(
-      (m, i) =>
-        `<div class="exchange" key="turn-${i}"><p>${esc(m.user) || "…"}</p><p lang="ru">${esc(m.reply) || "…"}</p></div>`,
-    )
-    .join("")
-  set(
-    "#log",
-    html ||
-      `<div id="intro">${icon("MessagesSquare")}<h3>${t("Talk to ", "Sprich mit ") + teachers[s.teacher][s.lang]}</h3>
- <p>${s.providers?.chatReady ? t("Start in Russian, or pick a topic below.", "Beginne auf Russisch oder wähle ein Thema.") : t("Connect a chat provider in Settings to start a conversation. Lessons and vocabulary work offline.", "Richte den Chat in den Einstellungen ein. Lektionen und Vokabeln funktionieren offline.")}</p>
- ${s.providers?.chatReady ? btn("roleplay", icon("MessagesSquare") + t("Practice", "Üben") + " · " + lesson()[s.lang], "secondary") + ["Как прошёл твой день?", "Я хочу путешествовать."].map((x, i) => btn("topic-" + i, x, "outline")).join("") : btn("setup", icon("Settings2") + t("Connection settings", "Verbindungen"), "secondary")}</div>`,
-  )
-  const log = document.getElementById("log")!
-  log.scrollTop = log.scrollHeight
+function modelSetup() {
+  const title = t("Chat on this device", "Chat auf diesem Gerät")
+  const loading = s.model === "loading"
+  const label = s.modelError
+    ? t("Try again", "Erneut versuchen")
+    : s.modelCached
+      ? t("Load cached model", "Modell aus dem Cache laden")
+      : t("Load model · 149 MB", "Modell laden · 149 MB")
+  const titleText = loading ? t("Loading model…", "Modell wird geladen…") : title
+  return `<div id="intro" class="model-setup">
+    ${icon("Cpu")}<h3>${titleText}</h3>
+    <p>${t("LFM2.5-230M runs in your browser with WebGPU. The first download comes from Hugging Face. Your messages stay on this device.", "LFM2.5-230M läuft mit WebGPU in deinem Browser. Das Modell kommt von Hugging Face. Deine Nachrichten bleiben auf diesem Gerät.")}</p>
+    ${
+      loading
+        ? `<div class="progress-field" role="status"><span id="load-status"></span><progress id="load-progress" class="progress" max="1" aria-labelledby="load-status"></progress></div>${btn("cancel-load", t("Cancel", "Abbrechen"), "outline")}`
+        : (s.modelError ? `<p role="alert">${esc(s.modelError)}</p>` : "") +
+          btn("load-model", icon("Download") + label, "default")
+    }
+    <small>${t("Text chat · Russian is experimental. Check translations.", "Textchat · Russisch ist experimentell. Prüfe Übersetzungen.")}</small>
+    ${!loading && s.modelCached ? btn("clear-model", t("Remove download", "Download entfernen"), "ghost") : ""}
+  </div>`
+}
+
+function exchange(m: Turn, i: number) {
+  const translated = !m.hidden && m.translations?.[s.lang]
+  const label = m.translating
+    ? t("Translating…", "Übersetze…")
+    : translated
+      ? t("Hide translation", "Übersetzung ausblenden")
+      : t("Translate", "Übersetzen")
+  const translation =
+    m.complete && s.local
+      ? btn(
+          "gloss-" + i,
+          icon("Languages") + label,
+          "ghost",
+          `aria-expanded="${!!translated}" data-size="sm" ${m.translating || s.busy ? "disabled" : ""}`,
+        )
+      : ""
+  const name = teachers[m.teacher][s.lang]
+  const note = m.practice ? `<small>${t("Practice phrase", "Übungssatz")}</small>` : ""
+  return `<div class="exchange" key="turn-${i}">
+    <div class="message" data-align="end"><div class="message-content"><div class="bubble" data-align="end" data-variant="tinted"><p class="bubble-content" dir="auto">${esc(m.user) || "…"}</p></div></div></div>
+    <div class="message"><div class="message-content">
+    <div class="message-header"><span class="message-name">${name}</span>${note}</div>
+    <div class="bubble" data-variant="secondary"><div class="bubble-content">
+    <p lang="ru">${esc(m.reply) || (m.failed ? t("Reply stopped", "Antwort gestoppt") : "…")}</p>${translated ? `<p lang="${s.lang}">${esc(translated)}</p>` : ""}
+    </div></div>${translation}</div></div>
+  </div>`
+}
+export function transcript(follow = true) {
+  const log = document.getElementById("log")
+  if (!log) return
+  const ready = s.local ? s.model === "ready" : s.providers?.chatReady
+  const html = s.messages.map(exchange).join("")
+  const welcome = `<div id="intro">${icon("MessagesSquare")}<h3>${t("Talk to ", "Sprich mit ") + teachers[s.teacher][s.lang]}</h3>
+ <p>${s.local ? t("Write in any language. I’ll reply in simple Russian.", "Schreib in deiner Sprache. Ich antworte auf einfachem Russisch.") : ready ? t("Start in Russian, or pick a topic below.", "Beginne auf Russisch oder wähle ein Thema.") : t("Connect a chat provider in Settings or choose on-device chat.", "Wähle den lokalen Chat oder richte einen Anbieter in den Einstellungen ein.")}</p>
+ ${ready ? btn("roleplay", icon("MessagesSquare") + t("Practice", "Üben") + " · " + lesson()[s.lang], "secondary") + ["Как прошёл твой день?", "Я хочу путешествовать."].map((x, i) => btn("topic-" + i, x, "outline")).join("") : btn("setup", icon("Settings2") + t("Connection settings", "Verbindungen"), "secondary")}</div>`
+  set("#log", s.local && !ready ? modelSetup() : html || welcome)
+  if (follow) log.scrollTop = log.scrollHeight
 }
 function chat() {
   const live = s.live || t("Mic off", "Mikro aus")
-  const learn = s.messages.length
-    ? btn(
-        "collect",
-        icon("Layers") + (s.collecting ? t("Saving…", "Speichere…") : t("Words", "Wörter")),
-        "outline",
-        s.collecting ? "disabled" : trigger("collect"),
-      )
-    : ""
-  return `<div class="card-header"><h2 class="card-title">${s.scenario ? t("Your role", "Deine Rolle") + " · " + roles[s.scenario.speakers[1]][s.lang === "en" ? 0 : 1] : t("Conversation", "Unterhaltung")}</h2><div class="chat-tools">${badge(live)}${learn}</div></div>
- <div class="card-content" id="log" role="log" aria-live="polite"></div><div class="card-footer">
+  const ready = s.local ? s.model === "ready" : s.providers?.chatReady
+  const learn =
+    s.messages.length && ready
+      ? btn(
+          "collect",
+          icon("Layers") + (s.collecting ? t("Saving…", "Speichere…") : t("Words", "Wörter")),
+          "outline",
+          s.collecting ? "disabled" : trigger("collect"),
+        )
+      : ""
+  const engine = `<select class="select" id="chat-engine" aria-label="${t("Chat model", "Chatmodell")}" ${s.collecting ? "disabled" : ""}>
+    <option value="local" ${s.local ? "selected" : ""}>${t("On device", "Auf dem Gerät")}</option>
+    <option value="api" ${!s.local ? "selected" : ""}>${t("API chat", "API-Chat")}</option></select>`
+  const info = s.local
+    ? ready
+      ? ib("unload-model", "Power", t("Unload model", "Modell entladen"))
+      : badge("WebGPU")
+    : badge(live)
+  return `<div class="card-header chat-head">${engine}<div class="chat-tools">${learn}${info}</div></div>
+  ${s.scenario ? `<div class="chat-role">${t("Your role", "Deine Rolle") + " · " + roles[s.scenario.speakers[1]][s.lang === "en" ? 0 : 1]}</div>` : ""}
+  <div class="card-content" id="log" role="log" aria-live="polite"></div>${
+    s.local && !ready
+      ? ""
+      : `<div class="card-footer">
  ${s.live ? '<progress class="progress" id="level" max="1" value="0" aria-label="Microphone"></progress>' : ""}
- <form class="flex gap-2 w-full" id="composer"><input class="input" type="text" autocomplete="off" maxlength="2000" id="message" aria-label="Message" placeholder="${t("Type a message…", "Nachricht schreiben…")}" ${s.providers?.chatReady ? "" : "disabled"}><button class="btn" type="submit" data-size="icon" aria-label="${t("Send", "Senden")}" ${s.providers?.chatReady ? "" : "disabled"}>${icon("Send")}</button></form></div>`
+ <form class="flex gap-2 w-full" id="composer"><input class="input" type="text" autocomplete="off" maxlength="2000" id="message" aria-label="Message" placeholder="${t("Type a message…", "Nachricht schreiben…")}" ${ready ? "" : "disabled"}>${s.local && s.busy ? ib("stop", "Square", t("Stop reply", "Antwort stoppen"), "", "default") : `<button class="btn" type="submit" data-size="icon" aria-label="${t("Send", "Senden")}" ${ready ? "" : "disabled"}>${icon("Send")}</button>`}</form></div>`
+  }`
 }
+
 export function panel() {
   const prior = trainer()
   if (prior && s.page === "vocab" && !s.all && s.current && prior.dataset.identity === formId()) {
@@ -754,7 +836,10 @@ export function panel() {
         })
     }
   }
-  if (s.page === "chat") transcript()
+  if (s.page === "chat") {
+    df$("#chat-engine").prop("value", s.local ? "local" : "api")
+    transcript()
+  }
   if (s.page === "lessons") {
     df$("#translation").prop("checked", s.translations)
     const input = document.querySelector<HTMLInputElement>("#lesson-text")

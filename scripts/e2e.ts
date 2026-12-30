@@ -1,3 +1,4 @@
+import { primeSilero } from "./silero-cache"
 import { lessons, words, spokenWords, picture, cardsFor } from "../src/learning/content"
 import { chromium, type Browser } from "playwright-core"
 import { mkdtemp, rm, mkdir } from "node:fs/promises"
@@ -159,6 +160,7 @@ try {
   const noOverflow = async () =>
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.goto(base)
+  await primeSilero(page)
   await page.waitForSelector("#avatar img", { timeout: 45000 })
   await noOverflow()
   assert.equal(await page.locator("#lesson-session .session-content .line").count(), 2)
@@ -225,7 +227,7 @@ try {
   assert.equal(await page.locator(".reply .bubble-content span").first().innerText(), "Очень приятно!")
   assert.equal(await page.locator("#rows [data-action=line-2]").count(), 1)
   assert.equal(await page.locator("#rows [data-action=line-4]").count(), 0)
-  assert(assets.some((r) => r.endsWith("/silero_vad.onnx")))
+  assert(!assets.some((r) => r.endsWith("/silero_vad.onnx")))
   assert(assets.some((r) => r.endsWith("/ort-wasm-simd-threaded.wasm")))
   await click("take-0")
   await click("chat")
@@ -239,7 +241,7 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(".exchange").length >= 2 &&
-      document.querySelector(".exchange:last-child p:last-child")?.textContent?.includes("Как дела?"),
+      document.querySelector(".exchange:last-child p[lang=ru]")?.textContent?.includes("Как дела?"),
     undefined,
     { timeout: 35000 },
   )
@@ -282,6 +284,7 @@ try {
   await click("reset")
   // The player must also drain its emotion queue without a WebGL renderer.
   await page.close()
+  await browser.close()
   const still = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     args: [
@@ -295,6 +298,7 @@ try {
     const fallback = await still.newPage()
     fallback.on("pageerror", (err) => faults.push(err.message))
     await fallback.goto(base)
+    await primeSilero(fallback)
     await fallback.waitForSelector("#avatar img")
     await fallback.locator('[data-action="line-0"]').click()
     await fallback.waitForSelector('[data-icon="Pause"]')

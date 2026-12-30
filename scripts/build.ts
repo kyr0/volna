@@ -1,4 +1,4 @@
-import { cp, rm, mkdir } from "node:fs/promises"
+import { cp, rm, mkdir, readdir } from "node:fs/promises"
 const pages = Bun.argv.includes("--static")
 const dest = pages ? "dist/pages" : "dist/public"
 await rm(pages ? dest : "dist", { recursive: true, force: true })
@@ -7,6 +7,11 @@ async function bundle(config: Parameters<typeof Bun.build>[0]) {
   const build = await Bun.build({ minify: true, ...config })
   if (!build.success) throw new AggregateError(build.logs, "Bundle failed")
 }
+// Fail closed even for ignored, untracked files accidentally copied into public/.
+for (const path of await readdir("public", { recursive: true })) {
+  if (/\.(?:gguf|onnx(?:[._]data)?|safetensors|tflite|pt|pth|bin|ckpt|mlmodel)$/i.test(path))
+    throw new Error("Remove model data from public/: " + path)
+}
 await cp("public", dest, { recursive: true })
 // DBSONL loads the native lock for the build host at runtime.
 if (!pages)
@@ -14,13 +19,12 @@ if (!pages)
 for (const [file, out] of Object.entries({
   "src/index.html": "index.html",
   "src/theme.css": "theme.css",
-  "node_modules/defuss-vad/models/silero/silero_vad.onnx": "silero_vad.onnx",
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm": "ort-wasm-simd-threaded.wasm",
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs": "ort-wasm-simd-threaded.mjs",
   "node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2": "latin.woff2",
   "node_modules/@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2": "cyrillic.woff2",
 }))
-  await cp(file, dest + "/" + out)
+  await cp(file, dest + "/" + out, { dereference: true })
 const base = "node_modules/defuss-shadcn/dist/components/"
 const styles = [
   "core",

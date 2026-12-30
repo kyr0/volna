@@ -1,11 +1,12 @@
 import { createVoiceDetector } from "defuss-vad/silero-web"
+import { sileroUrl } from "./silero"
 import type { MicFrame } from "./mic-frames"
 import { detectorOptions, MicGate, type MicCallbacks } from "./mic-gate"
 export type { MicCallbacks } from "./mic-gate"
 
-function detector(debounceOff = detectorOptions.debounceOff) {
+async function detector(debounceOff = detectorOptions.debounceOff, signal?: AbortSignal) {
   return createVoiceDetector({
-    modelUrl: new URL("silero_vad.onnx", document.baseURI).href,
+    modelUrl: await sileroUrl(signal),
     wasmPaths: new URL(".", document.baseURI).href,
     cache: false,
     ...detectorOptions,
@@ -30,6 +31,7 @@ export async function startMic(
     throw new Error("Microphone practice requires HTTPS or localhost and AudioWorklet support.")
   }
   const context = new AudioContext({ latencyHint: "interactive" })
+  const setup = new AbortController()
   let stream: MediaStream | undefined
   let source: MediaStreamAudioSourceNode | undefined
   let worklet: AudioWorkletNode | undefined
@@ -40,6 +42,7 @@ export async function startMic(
   function stop() {
     if (stopped) return
     stopped = true
+    setup.abort()
     cancelSetup?.()
     signal?.removeEventListener("abort", stop)
     window.removeEventListener("pagehide", stop)
@@ -62,7 +65,7 @@ export async function startMic(
     const ready = Promise.all([
       context.resume(),
       context.audioWorklet.addModule("mic-worklet.js"),
-      detector(silenceFrames).then((instance) => {
+      detector(silenceFrames, setup.signal).then((instance) => {
         gate = new MicGate(instance, callbacks)
         if (stopped) gate.close()
         return gate

@@ -62,7 +62,7 @@ Open **Vocabulary** and choose a practice mode. **Mixed practice** is the defaul
 | --- | --- |
 | Multiple choice | Hear the Russian prompt or any of the four choices with its speaker button. **Hide** conceals the prompt translation. Choose an answer or press 1 through 4. Press Enter or **Check answer**. |
 | Typing | Type the Russian word, expression or completed example sentence. **АБВ** opens a Cyrillic keyboard. Press Enter or **Check answer**. |
-| Speaking | Select **Speak now** and say the word, expression or completed example. Silero detects when you finish. With ASR, a check mark indicates a transcript match. Without ASR use **My voice** to compare your recording with the reference. |
+| Speaking | Select **Speak now** and say the word, expression or completed example. Silero detects when you finish. The first microphone session downloads Silero from Hugging Face and caches it in the browser. With ASR, a check mark indicates a transcript match. Without ASR use **My voice** to compare your recording with the reference. |
 | Reading | Read the Russian, recall the meaning and choose **Show answer**. |
 
 The answer includes separate playback buttons for the Russian example and its English or German translation. A blank in a dialogue line helps distinguish inflections when a longer example is available. Typing and speech checks accept capitalization, punctuation and stress differences, and е for ё. Short words can be misheard. Listen to the reference, review the complete example or try speaking again.
@@ -73,7 +73,17 @@ When upgrading, stop the old server. Keep the existing `var/volna/` directory or
 
 ## Free chat
 
-For a static build, use **Settings**. For Bun, copy `.env.example` to `.env`, set `OPENAI_API_KEY` for the three defaults and restart Bun. The chat needs a chat provider. Voice input also needs ASR. For audible replies enable TTS. Settings shows the configured drivers. It cannot verify credentials or model access.
+### On device
+
+Choose **Free chat**, **On device**, then **Load model**. This mode is the default when no chat provider is configured. It works in the static build and the Bun app. Use HTTPS or localhost and a browser with WebGPU and graphics acceleration. The browser downloads LFM2.5-230M Q4_0 (149 MB) and its WebGPU runtime from Hugging Face on demand. **Unload model** releases GPU memory. **Remove download** clears its saved files. Browsers can evict cached data.
+
+Type in your language. A short C7d instruction asks for one or two very simple Russian sentences at A1 to A2 level. Select **Translate** under a reply to add the English or German meaning. Change the language in the top bar to request the other translation. Select **Hide translation** to practise reading without it.
+
+Russian is experimental on this small model. It can misunderstand the input, make grammar mistakes or mistranslate a reply. If it produces no usable Russian, Volna labels a prepared response **Practice phrase**. Local chat is text only. It keeps its own history in memory, translates on this device and limits **Words** to matching cards. Switching to API chat keeps the two conversations separate.
+
+### API chat
+
+For a static build, use **Settings**. For Bun, copy `.env.example` to `.env`, set `OPENAI_API_KEY` for the three defaults and restart Bun. Choose **API chat** to use the configured chat provider. Voice input also needs ASR. For audible replies enable TTS. Settings shows the configured drivers. It cannot verify credentials or model access.
 
 In a new chat, select **Practice** with the current lesson title for guided role-play. The teacher is prompted to open as the first speaker. You take the second role and can improvise in Russian by text or voice. The header shows your role. **New chat** clears the scene. The scripted lessons use fixed text, while the connected model generates the role-play replies.
 

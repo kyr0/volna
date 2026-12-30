@@ -1,3 +1,12 @@
+import {
+  answer,
+  cancelTranslation,
+  checkCache,
+  loadModel,
+  removeModel,
+  translateTurn,
+  unloadModel,
+} from "./local/chat"
 import { Dialogue, clip, version } from "./learning/dialogue"
 import "defuss-shadcn/dist/components/core.js"
 import "defuss-shadcn/dist/components/dialog/dialog.js"
@@ -63,6 +72,11 @@ const link = voice(
   },
 )
 function stop() {
+  if (s.local && s.page === "chat") {
+    cancelTranslation()
+    const turn = s.messages.at(-1)
+    if (s.busy && turn && !turn.complete) turn.failed = true
+  }
   target = undefined
   s.checking = false
   job.abort()
@@ -324,15 +338,27 @@ async function replay(audio: Int16Array[]) {
 function chatTurn(text = "") {
   stop()
   s.busy = true
-  s.messages.push({ user: text, reply: "" })
+  s.messages.push({ user: text, reply: "", teacher: s.teacher })
   if (s.messages.length > 40) {
     const previous = s.messages.shift()!
     for (const form of tokens(previous.user + " " + previous.reply)) s.previousForms.add(form)
   }
-  pendingSpeech = true
+  pendingSpeech = !s.local
 }
 async function sendChat(text: string) {
   if (!text.trim()) return
+  if (s.local) {
+    if (s.busy || s.model !== "ready") return
+    chatTurn(text)
+    render()
+    const turn = s.messages.at(-1)!
+    await answer(turn, job.signal)
+    if (turn.complete && s.page === "chat" && s.local && turn === s.messages.at(-1))
+      avatar?.setEmotion(
+        turn.reply.includes("?") ? "curious" : turn.reply.includes("!") ? "happy" : "neutral",
+      )
+    return
+  }
   if (!s.providers?.chatReady) return dialog("settings")
   if (activeCapture) stopMic()
   chatTurn(text)
@@ -352,6 +378,7 @@ async function sendChat(text: string) {
   }
 }
 async function toggleMic() {
+  if (s.page === "chat" && s.local) return
   if (mic) {
     stopMic()
     stop()
@@ -522,8 +549,7 @@ function change(page: Page) {
     newAttempt()
     s.all = false
   }
-  if (page === "chat" && s.providers?.asrReady)
-    void import("./voice/mic").then((m) => m.warmMic()).catch(() => {})
+  if (page === "chat" && s.local) void checkCache()
   render()
 }
 function choose(index: number) {
@@ -539,6 +565,11 @@ function chatForms() {
   const forms = new Set(s.previousForms)
   for (const m of s.messages) {
     for (const word of tokens(m.user + " " + m.reply)) forms.add(word)
+  }
+  if (s.local) {
+    // Collect only existing cards. Never send new local words to the API dictionary.
+    const known = new Set([...words, ...s.custom].map((p) => p.ru.toLowerCase()))
+    return [...forms].filter((form) => known.has(form))
   }
   return [...forms]
 }
@@ -633,8 +664,18 @@ async function action(button: HTMLButtonElement) {
     }
     return
   }
+  if (a.startsWith("gloss-")) return translateTurn(Number(a.slice(6)))
   if (a.startsWith("topic-")) return sendChat(button.textContent!)
   switch (a) {
+    case "load-model":
+      return loadModel(stop)
+    case "unload-model":
+    case "cancel-load":
+      stop()
+      unloadModel()
+      return
+    case "clear-model":
+      return removeModel()
     case "hear-reference":
       if (s.current) await say(s.current)
       break
@@ -655,6 +696,7 @@ async function action(button: HTMLButtonElement) {
       break
     case "en":
     case "de":
+      cancelTranslation()
       s.lang = a
       localStorage.setItem("native", a)
       render()
@@ -665,7 +707,12 @@ async function action(button: HTMLButtonElement) {
       clearPractice()
       render()
       const forms = chatForms()
-      if (!forms.length) return notify(t("No Russian words yet.", "Noch keine russischen Wörter."))
+      if (!forms.length)
+        return notify(
+          s.local
+            ? t("No matching cards in your deck yet.", "Noch keine passenden Karten im Wortschatz.")
+            : t("No Russian words yet.", "Noch keine russischen Wörter."),
+        )
       previewChat(forms)
       break
     }
@@ -704,7 +751,7 @@ async function action(button: HTMLButtonElement) {
       s.chatDeck = []
       if (s.scope === "chat") s.scope = ""
       s.messages = []
-      link.send({ type: "reset" })
+      if (!s.local) link.send({ type: "reset" })
       render()
       break
     case "prevLesson":
@@ -724,7 +771,7 @@ async function action(button: HTMLButtonElement) {
       break
     case "stop":
       stop()
-      stage()
+      render()
       break
     case "play":
       if (s.playing) {
@@ -786,8 +833,32 @@ df$(document).on("input", (event) => {
     filterCards()
   }
 })
+// Separate both transcripts and role-play state. Switching to API must never
+// upload any part of the on-device conversation or dictionary.
+let otherChat: Pick<typeof s, "messages" | "previousForms" | "scenario" | "chatDeck"> = {
+  messages: [],
+  previousForms: new Set(),
+  scenario: undefined,
+  chatDeck: [],
+}
+function switchEngine(local: boolean) {
+  if (local === s.local) return
+  clearPractice()
+  if (s.model === "loading") unloadModel()
+  const { messages, previousForms, scenario, chatDeck } = s
+  Object.assign(s, otherChat, { local })
+  otherChat = { messages, previousForms, scenario, chatDeck }
+  if (s.scope === "chat") s.scope = ""
+  localStorage.setItem("volna:chat", local ? "local" : "api")
+  // The composer may hold a private unsent draft.
+  const input = document.querySelector<HTMLInputElement>("#message")
+  if (input) input.value = ""
+  if (local) void checkCache()
+  render()
+}
 df$(document).on("change", (event) => {
   const field = event.target as HTMLInputElement
+  if (field.id === "chat-engine") return switchEngine(field.value === "local")
   if (field.id === "teacher") {
     const teacher = field.value === "maxim" ? "maxim" : "anya"
     if (teacher !== s.teacher) {
@@ -844,6 +915,7 @@ df$(document).on("submit", (event) => {
   }
   if ((event.target as HTMLFormElement).id !== "composer") return
   event.preventDefault()
+  if (s.local && (s.busy || s.model !== "ready")) return
   const input = df$<HTMLInputElement>("#message")[0]
   const text = input.value.trim()
   if (text) {
@@ -860,6 +932,7 @@ df$(document).on("keydown", (event) => {
 window.addEventListener("pagehide", () => {
   stopMic()
   stop()
+  unloadModel()
 })
 setInterval(() => {
   if (s.page === "vocab" && !s.all && !s.current && due().length) {
@@ -878,6 +951,7 @@ await sync().catch(() =>
       : t("Backplane unavailable. Using offline audio.", "Backplane nicht verfügbar. Offline-Audio aktiv."),
   ),
 )
+if (!localStorage.getItem("volna:chat")) s.local = !s.providers?.chatReady
 dialogs()
 render()
 let avatarGeneration = 0

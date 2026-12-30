@@ -6,9 +6,15 @@ The browser owns microphone permission, voice detection, interruption and playba
 
 The UI uses semantic defuss-shadcn components and a local token theme. defuss-query handles selections and events. defuss-morph updates the controls and transcript while the 3D renderer retains its canvas. Keyed SVGs keep icons in the SVG namespace through changes in shape.
 
-A microphone AudioWorklet feeds a windowed-sinc resampler. Every 32 ms it sends aligned 512-sample frames at 16 kHz to Silero through defuss-vad and 768 samples at 24 kHz to the capture gate. The WASM runtime and ONNX model load from the app. A confirmed onset stops playback first, then sends up to 288 ms of pre-roll followed by speech. By default, sixteen quiet frames close the turn after 512 ms. The learner can select ten or twenty-five frames instead. Browser echo cancellation, noise suppression and automatic gain are requested. A recording made for imitation without ASR stays in the browser.
+A microphone AudioWorklet feeds a windowed-sinc resampler. Every 32 ms it sends aligned 512-sample frames at 16 kHz to Silero through defuss-vad and 768 samples at 24 kHz to the capture gate. The app serves the WASM runtime. The browser downloads Silero weights from Hugging Face on first use and verifies the SHA-256 even on cache hits. A confirmed onset stops playback first, then sends up to 288 ms of pre-roll followed by speech. By default, sixteen quiet frames close the turn after 512 ms. The learner can select ten or twenty-five frames instead. Browser echo cancellation, noise suppression and automatic gain are requested. A recording made for imitation without ASR stays in the browser.
 
 The player schedules mono PCM and decoded lesson clips on one AudioContext. Each mood takes effect at the scheduled start of its clip. Four continuously blended visemes follow the energy and frequency balance of playing audio. They are acoustic estimates. Seven facial poses also drive brows, eyes and head motion. Software renderers skip idle movement. Replaying a learner recording skips the tutor analyser.
+
+## On-device chat
+
+The local tutor runs in the browser in both builds. A user action starts the download. The loader pins both Hugging Face revisions, verifies the runtime script with SHA-256 before importing it from a Blob and uses the runtime's GGUF reader and Cache Storage. Loading requires WebGPU. The client never switches to a provider on error. Local messages, translations and unsent drafts stay out of provider requests.
+
+The tutor measures the prompt with the model tokenizer. It keeps recent complete turns within 2,048 tokens, reserving 64 for the reply. Each decoded prefix replaces the previous text to handle split UTF-8 characters. The client stops at two sentences or an unexpected script and marks prepared recovery phrases. For translations it checks the phrasebook first, then asks the model in a separate context. Generation and translation share one GPU queue. A new turn cancels a pending translation.
 
 ## Conversation state
 

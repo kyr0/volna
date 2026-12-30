@@ -3,7 +3,7 @@
   "description": "Russian conversation and spaced retrieval with a real-time tutor, running on Defuss Backplane.",
   "private": true,
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "packageManager": "bun@1.5.0",
   "author": "Aron Homberg",
   "license": "UNLICENSED",
