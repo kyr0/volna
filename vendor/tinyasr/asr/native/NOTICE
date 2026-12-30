@@ -1,0 +1,14 @@
+TinyASR native runtime (Apache License 2.0)
+Source: https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+Upstream revision dated 2026-12-29. See LICENSE beside this notice.
+
+Both WebAssembly binaries are modified builds. This distribution uses a
+host-segmented streaming session, an ASR-only model loader, a bounded
+re-decode window and a reduced WebAssembly interface. Volna additionally exposes the
+mean emitted token log probability for each full pass in the Rust ABI
+and forwards this value through the worker and JS interface. The modified
+Rust sources and rebuild guide are in vendor/tinyasr/source.tar.gz of
+the Volna source distribution.
+
+The models are downloaded separately from TelegramMessenger/TinyASR.
+https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models

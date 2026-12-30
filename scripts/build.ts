@@ -1,3 +1,4 @@
+import { buildTTS } from "./tts-build"
 import { cp, rm, mkdir, readdir } from "node:fs/promises"
 const pages = Bun.argv.includes("--static")
 const dest = pages ? "dist/pages" : "dist/public"
@@ -8,11 +9,24 @@ async function bundle(config: Parameters<typeof Bun.build>[0]) {
   if (!build.success) throw new AggregateError(build.logs, "Bundle failed")
 }
 // Fail closed even for ignored, untracked files accidentally copied into public/.
-for (const path of await readdir("public", { recursive: true })) {
-  if (/\.(?:gguf|onnx(?:[._]data)?|safetensors|tflite|pt|pth|bin|ckpt|mlmodel)$/i.test(path))
-    throw new Error("Remove model data from public/: " + path)
+async function checkModels(root: string) {
+  for (const path of await readdir(root, { recursive: true })) {
+    if (
+      /\.(?:gguf|onnx(?:[._]data)?|safetensors|tflite|pt|pth|bin|ckpt|mlmodel|dlid|cld3q|npz|tzf)(?:\.gz)?$/i.test(
+        path,
+      )
+    )
+      throw new Error("Remove model data from " + root + "/: " + path)
+  }
 }
+await checkModels("public")
 await cp("public", dest, { recursive: true })
+await buildTTS(dest)
+await cp("vendor/tinyasr/asr", dest + "/asr", { recursive: true })
+await cp("vendor/tinyasr/source.tar.gz", dest + "/asr/source.tar.gz")
+await cp("node_modules/defuss-lid/NOTICE.md", dest + "/lid-notice.txt", { dereference: true })
+await cp("node_modules/defuss-lid/LICENSE", dest + "/lid-license.txt", { dereference: true })
+await cp("node_modules/defuss-lid/licenses", dest + "/licenses", { recursive: true, dereference: true })
 // DBSONL loads the native lock for the build host at runtime.
 if (!pages)
   await cp("node_modules/@lickle", "dist/node_modules/@lickle", { recursive: true, dereference: true })
@@ -71,4 +85,5 @@ await bundle({
   splitting: true,
   external: ["node:*"],
 })
+await checkModels(dest)
 console.log(new Date().toISOString(), "INFO built", dest)

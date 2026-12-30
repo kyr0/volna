@@ -70,7 +70,12 @@ export async function startMic(
         if (stopped) gate.close()
         return gate
       }),
-      navigator.mediaDevices
+    ])
+    // Cold ONNX startup can take longer than the first utterance. Do not
+    // start the device clock until both the gate and the worklet are ready.
+    const inputReady = ready.then(() => {
+      setup.signal.throwIfAborted()
+      return navigator.mediaDevices
         .getUserMedia({
           audio: {
             channelCount: 1,
@@ -84,13 +89,13 @@ export async function startMic(
           if (stopped) for (const track of input.getTracks()) track.stop()
           else stream = input
           return input
-        }),
-    ])
+        })
+    })
     // A user can leave a permission request unanswered indefinitely.
     const cancelled = new Promise<never>((_, reject) => {
       cancelSetup = () => reject(new DOMException("Microphone cancelled", "AbortError"))
     })
-    const [, , session, mic] = await Promise.race([ready, cancelled])
+    const [[, , session], mic] = await Promise.race([Promise.all([ready, inputReady]), cancelled])
     cancelSetup = undefined
     if (stopped) throw new DOMException("Microphone cancelled", "AbortError")
 

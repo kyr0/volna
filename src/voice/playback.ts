@@ -110,6 +110,12 @@ export class Playback {
     for (let i = 0; i < samples.length; i++) data[i] = samples[i] / 32768
     this.schedule(buffer, learner)
   }
+  synthesized(samples: Float32Array, sampleRate: number) {
+    if (!samples.length) throw new Error("Empty speech")
+    const buffer = this.context!.createBuffer(1, samples.length, sampleRate)
+    buffer.getChannelData(0).set(samples)
+    this.schedule(buffer)
+  }
   async cached(url: string, signal: AbortSignal) {
     const res = await fetch(url, { signal })
     if (!res.ok) throw new Error("Missing speech clip")

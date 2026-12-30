@@ -3,7 +3,7 @@ import type { MicFrame } from "./mic-frames"
 
 export interface MicCallbacks {
   onStart(): void
-  onFrame(pcm: Int16Array): void
+  onFrame(pcm: Int16Array, mono16k: Int16Array): void
   onEnd(): void
   onLevel(level: number): void
   onError(error: Error): void
@@ -18,7 +18,7 @@ export const detectorOptions = {
 }
 
 export class MicGate {
-  private preRoll: Int16Array[] = []
+  private preRoll: MicFrame[] = []
   private closed = false
   private ticks = 0
   constructor(
@@ -32,16 +32,16 @@ export class MicGate {
     if (this.closed) return
     if (result.onVoiceStart) {
       this.callbacks.onStart() // Interrupt local audio before sending the first frame.
-      for (const frame of this.preRoll) if (!this.closed) this.callbacks.onFrame(frame)
+      for (const frame of this.preRoll) if (!this.closed) this.callbacks.onFrame(frame.pcm, frame.vad)
       this.preRoll.length = 0
     }
     if (this.closed) return
     if (result.isVoiceStable || result.onVoiceEnd) {
-      this.callbacks.onFrame(pcm)
+      this.callbacks.onFrame(pcm, input)
       if (!this.closed && result.onVoiceEnd) this.callbacks.onEnd()
     } else {
       // Silence remains local, except for 288 ms preceding a confirmed onset.
-      this.preRoll.push(pcm)
+      this.preRoll.push({ pcm, vad: input })
       if (this.preRoll.length > 9) this.preRoll.shift()
     }
     if (!this.closed && ++this.ticks % 2 === 0) this.callbacks.onLevel(Math.min(1, 8 * result.rms))

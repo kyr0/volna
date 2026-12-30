@@ -27,18 +27,25 @@ export class Link {
     }
     this.starting = new Promise<void>((resolve, reject) => {
       ws.onopen = () => {
+        if (ws !== this.socket) return
         this.starting = undefined
         resolve()
       }
       ws.onclose = () => {
+        reject(new Error("Connection failed"))
         if (ws !== this.socket) return
         this.socket = undefined
         this.starting = undefined
-        reject(new Error("Connection failed"))
         this.lost()
       }
     })
     return this.starting
+  }
+  close() {
+    const ws = this.socket
+    this.socket = undefined
+    this.starting = undefined
+    ws?.close()
   }
   send(data: object) {
     if (this.socket?.readyState !== WebSocket.OPEN) return

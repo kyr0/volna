@@ -1,5 +1,11 @@
 # Speech and chat providers
 
+## Choose which data leaves the device
+
+TinyASR and Vanya / Kitten are the default voice engines. On-device chat uses only local speech. API chat with local voice sends transcript text including partials to the chat provider. Select **ASR · API** to send microphone PCM to a configured recognizer. **TTS · API** sends phrases to the speech provider. Model downloads come directly from Hugging Face in the browser.
+
+On Volna's voice channel, `start` with `browserASR: true` accepts `transcript` messages with the same `id`, `text`, ISO2 `language` and `final` flag. `browserTTS: true` keeps response text and mood events but suppresses server-side speech. Existing clients can still request the complete server pipeline by omitting these flags.
+
 ## Browser connections
 
 In a static build, Settings accepts a shared key for the OpenAI hostname or separate service keys. HTTP uses the operations below and needs CORS support for POST, OPTIONS, Authorization and Content-Type from your site. The chat response must be an SSE stream. OpenAI Realtime uses the native WebSocket subprotocol. Generic sockets use the keyless protocol below. Choose HTTPS and WSS for remote services. Only loopback addresses can use HTTP or WS. Availability depends on browser network policy and provider authentication.
@@ -50,7 +56,7 @@ TTS_MODEL=multilingual
 TTS_VOICE=anna
 ```
 
-- `ASR_DRIVER=http` sends WAV in multipart `file` and requests Russian transcription. It expects JSON with a `text` field. The first speculative snapshot starts at 750 ms of audio. Subsequent uploads coalesce while one is in flight. End-of-speech preempts drafts immediately. Repeated transcription of the growing prefix increases processing and cost, so prefer a live adapter for long turns.
+- `ASR_DRIVER=http` sends WAV in multipart `file` and requests Russian transcription for exercises. Free chat omits the single-language hint for HTTP and Realtime. It expects JSON with a `text` field. The first speculative snapshot starts at 750 ms of audio. Subsequent uploads coalesce while one is in flight. End-of-speech preempts drafts immediately. Repeated transcription of the growing prefix increases processing and cost, so prefer a live adapter for long turns.
 - `TTS_DRIVER=http` posts `model`, `voice`, `input` and `response_format: "pcm"`. Its response must contain headerless PCM at the rate above. This path relies on the voice recognizing the language from text. The [OpenAI deprecation schedule](https://developers.openai.com/api/docs/deprecations) lists 6 January 2027 for hosted `gpt-4o-mini-tts`. The app uses that protocol for compatibility with existing speech endpoints. The default Realtime driver uses a separate model.
 
 ## ElevenLabs streaming input
@@ -58,6 +64,8 @@ TTS_VOICE=anna
 Set `TTS_DRIVER=elevenlabs`, `TTS_API_KEY` and the voice ID in `TTS_VOICE`. Leave `TTS_URL` blank to derive the [stream-input endpoint](https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input). The adapter requests `pcm_24000` and defaults to `eleven_flash_v2_5`. It forwards text increments on the same socket, then flushes with an empty string. The provider controls synthesis buffering.
 
 ## Custom WebSocket wire contracts
+
+In multilingual free chat the ASR start message replaces `"language":"ru"` with `"languages":["de","en","ru"]`.
 
 Set `ASR_DRIVER=ws` or `TTS_DRIVER=ws` and the corresponding full WS(S) URL. These are app-specific protocols for connecting a local server or a bridge to another vendor. Each connection carries one operation. Send UTF-8 JSON text frames for control and binary frames for PCM. Close the connection to cancel. A JSON error frame with `type` set to `error` terminates the operation. Do not send secrets or raw exception messages in error frames.
 

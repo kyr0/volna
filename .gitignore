@@ -27,3 +27,9 @@ public/voice/
 *.bin
 *.ckpt
 *.mlmodel
+*.dlid
+*.cld3q
+*.npz
+*.tzf
+*.tzf.gz
+*.onnx.gz

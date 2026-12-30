@@ -16,3 +16,13 @@
 | German, additional clips | [Thorsten medium](https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD) | CC0 dataset |
 
 Rights for public redistribution of the generated voices have not been independently established. The synthetic recordings have not been audited by a native-speaker panel. For a public release, review the voice terms or regenerate the recordings and test fixture with voices cleared for that use.
+
+## Browser speech and language detection
+
+Volna ships runtime code and notices. Model weights are fetched directly from Hugging Face in the browser. The browser cache is separate from the source and static distribution.
+
+- [TinyASR INT4 packs](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) use the [TinyASR Rust runtime](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84). See `vendor/tinyasr/asr/native/NOTICE` and `LICENSE` for the changes and Apache-2.0 terms. Extract `vendor/tinyasr/source.tar.gz` for the modified Rust sources and rebuild guide. The two WASM targets use SIMD128 and Relaxed SIMD.
+- [defuss-lid](https://lid.defuss.org/) uses the [three-language pack](https://huggingface.co/kyr0/fastText-pq-dno/tree/0e4d9d937ec3a01ea5e149ad103b9a3d12c19ddb). Its runtime is MIT and the fastText derivative is CC BY-SA 3.0. The build includes `lid-notice.txt`, `lid-license.txt` and `licenses/`.
+- [Tiny Vanya](https://huggingface.co/region23/tiny-vanya/tree/4c2bd5ccae1fd397c192d4bcb2d9962a2c6acc20) provides Russian voices. Use of the voice models, stress dictionary and generated clips is subject to the Dialogs OpenRAIL terms, including Section 2. See `tts/licenses/Dialogs-OpenRAIL.txt` and `tts/licenses/Tiny-Vanya-NOTICE.txt` in the build.
+- The [Kitten TTS 2 Nano model](https://huggingface.co/KittenML/kitten-tts-2-nano) and [text assets](https://huggingface.co/dewan-sl/kitten-tts-2-text) support English and German. The German and Russian pronunciation bridge uses eSpeak NG under GPL-3.0-or-later. Keep `tts/source.tar.gz` and `tts/licenses/` with the worker when redistributing. See `tts/licenses/README.txt` for component credits and terms.
+- `vendor/speech/runtime.tar.gz` contains the browser worker, ES modules and notices. `scripts/tts-build.ts` adds the matching ONNX Runtime Web 1.31.1 WASM and the corresponding source archive from `vendor/speech/source.tar.gz`. Extract the latter and follow `BUILD.txt` to rebuild.

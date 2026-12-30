@@ -4,6 +4,7 @@ import { teachers, version, type Teacher } from "../learning/dialogue"
 import { MODEL, type Engine } from "./lfm"
 
 export type Turn = {
+  language?: import("./language").Language
   user: string
   reply: string
   teacher: Teacher

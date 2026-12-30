@@ -3,7 +3,7 @@
   "description": "Russian conversation and spaced retrieval with a real-time tutor, running on Defuss Backplane.",
   "private": true,
   "type": "module",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "packageManager": "bun@1.5.0",
   "author": "Aron Homberg",
   "license": "UNLICENSED",
@@ -17,17 +17,19 @@
     "build:static": "bun scripts/build.ts --static"
   },
   "dependencies": {
-    "defuss-shadcn": "0.10.2",
-    "defuss-vad": "2.0.3",
-    "defuss-query": "0.2.1",
-    "defuss-morph": "0.3.1",
+    "@fontsource-variable/manrope": "5.2.8",
     "defuss-db": "3.3.0",
     "defuss-dbsonl": "0.9.0",
     "defuss-dson": "1.5.1",
+    "defuss-lid": "0.5.0",
+    "defuss-morph": "0.3.1",
+    "defuss-query": "0.2.1",
+    "defuss-shadcn": "0.10.2",
+    "defuss-store": "0.1.0",
+    "defuss-vad": "2.0.3",
     "lucide": "1.8.0",
-    "three": "0.180.0",
-    "@fontsource-variable/manrope": "5.2.8",
-    "defuss-store": "0.1.0"
+    "ort-speech": "npm:onnxruntime-web@1.31.1",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@twemoji/svg": "15.0.0",

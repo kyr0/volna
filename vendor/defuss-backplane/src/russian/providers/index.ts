@@ -31,6 +31,7 @@ export interface Providers {
   asr(
     handlers: TranscriptionHandlers,
     signal: AbortSignal,
+    multilingual?: boolean,
   ): {
     write(samples: Uint8Array): void
     end(): void
@@ -61,7 +62,7 @@ export function createProviders(
       ttsReady: tts.ready,
       ready: asr.ready && chat.ready && tts.ready,
     },
-    asr: (handlers, signal) => transcribe(asr, handlers, signal),
+    asr: (handlers, signal, multilingual) => transcribe(asr, handlers, signal, multilingual),
     chat: (messages, signal) => completion(chat, messages, signal),
     tts: (text, lang, signal, teacher) => speak(speaker(teacher), text, lang, signal),
     ...(tts.driver === "ws" || tts.driver === "elevenlabs"

@@ -24,7 +24,7 @@ bun run build:static
 
 Publish only the contents of `dist/pages/`, including `.nojekyll`, to GitHub Pages or another trusted HTTPS origin. No Volna process runs on the host. Opening the files via `file://` will not work. Use a current browser with OPFS and Web Locks. Each origin and browser profile has its own deck, separate from Bun's local database. Clearing site data removes it.
 
-Open **Settings** to configure providers. The browser sends audio and text directly to the chosen services. They must accept browser connections. Use [the provider guide](PROVIDERS.md) for protocols and restrictions. You can practice the entire scripted curriculum without a provider by using typing, local recording and the built-in audio.
+External providers are optional. If enabled in **Settings**, the browser sends text or audio directly to the chosen services. They must accept browser connections. Use [the provider guide](PROVIDERS.md) for protocols and restrictions. You can practice the entire scripted curriculum without a provider by using typing, local recording and the built-in audio.
 
 **Protect your keys.** Prefer Bun for permanent credentials. Browser keys stay in session storage by default. **Keep keys on this device** opts into localStorage. **Forget keys** clears the saved keys. Neither store protects against scripts running on the same origin. On GitHub Pages other projects under the same hostname share that origin. Use only a trusted origin, dedicated restricted credentials and low spending limits. Never put keys in the build or the repository.
 
@@ -50,7 +50,7 @@ Each dialogue has two named roles and six alternating turns. Every Russian turn 
 - **Lessons.** The Russian title sits under the English or German heading. The conversation starts with one teacher message on the left and a suggested reply on the right. Tap either to hear it. Type in Russian and press Enter, or use the microphone. Matching the suggestion advances the scene and plays the next teacher line. The chat preserves earlier attempts. A different reply lets you try again or choose **Continue**.
 - **Speech.** With ASR the chat shows your actual transcript. Replay recordings with the headphones button. Without ASR a voice message contains the recording only. The comparison checks the words, without grading pronunciation. Recordings and transcripts stay in memory until you restart or change lessons, or reload the page.
 - **Vocabulary.** Tap the picture next to the lesson title to see the scene. Choose **Words** to practice the current dialogue, or **Vocabulary** to review across lessons. **All cards** opens a searchable list with audio. Bookmarked lines share their scene's illustration. Use **Words only** for single forms, including short words and the actual Russian endings you heard.
-- **Audio.** Select offline recordings in Settings to keep lessons local when live synthesis is configured. The default uses live TTS when available. You can play both roles for imitation. All tutor speech is synthetic.
+- **Audio.** Local synthesis is the default. Choose **Recordings for lessons and cards** in Settings to use the built-in clips without a voice download. You can play both roles for imitation. All tutor speech is synthetic.
 
 ## Illustrated review
 
@@ -73,17 +73,35 @@ When upgrading, stop the old server. Keep the existing `var/volna/` directory or
 
 ## Free chat
 
+### Voice in the browser
+
+No API key is needed for local voice. After loading the local chat model, tap the microphone and wait for **Mic on**. Speak Russian, English or German. Speak over the teacher to interrupt. Headphones help prevent echo. Tap the speaker beside a reply or translation to replay it. Turn off **Read chat replies automatically** in Settings for manual playback only.
+
+- **Voice input** defaults to TinyASR INT4 after local Silero detection. Russian lessons and vocabulary use the known Russian target. Free chat prefers Russian when the three streaming decoders and defuss-lid give close scores. Select **TinyASR · Russian only** for a single Russian decoder in chat. This also skips the German microphone download. It can mishear very short phrases, mixed languages and names. Type the message if needed. **Record only** lets you compare your voice in exercises without transcription.
+- **Read aloud** defaults to local synthesis. Expand **Local voices** to choose a voice per language for the current teacher. Switch teachers to change the other set. Scripted lines use their own language. For generated replies defuss-lid chooses among Russian, German and English for each sentence. If a voice cannot load, scripted lines can still play their built-in recording. On-device chat keeps both speech engines local even when API speech is selected for other modes.
+- Use HTTPS or localhost with WebAssembly SIMD and microphone permission. Models download directly from Hugging Face when needed. The browser caches them where supported. First use needs network access and enough storage. Clearing site data removes caches and local progress. The chat model's **Remove download** button only clears the chat model and its runtime.
+
+| First use | Approximate transfer | Anya | Maxim |
+| --- | ---: | --- | --- |
+| TinyASR for Russian practice, including Silero | 36 MB | | |
+| TinyASR for multilingual chat, including Silero and language detection | 68 MB | | |
+| Tiny Vanya INT8, Russian | 58 MB | F1 | M1 |
+| Kitten TTS 2 Nano INT4, German | 11 MB | Anna | Lukas |
+| Kitten TTS 2 Nano INT4, English | 23 MB | Eleanor | Otis |
+
+The microphone modes share the English/Russian pack. A second Russian speaker adds about 44 MB. Voice packs share some resources. See [model and runtime notices](ASSETS.md) before redistribution.
+
 ### On device
 
 Choose **Free chat**, **On device**, then **Load model**. This mode is the default when no chat provider is configured. It works in the static build and the Bun app. Use HTTPS or localhost and a browser with WebGPU and graphics acceleration. The browser downloads LFM2.5-230M Q4_0 (149 MB) and its WebGPU runtime from Hugging Face on demand. **Unload model** releases GPU memory. **Remove download** clears its saved files. Browsers can evict cached data.
 
 Type in your language. A short C7d instruction asks for one or two very simple Russian sentences at A1 to A2 level. Select **Translate** under a reply to add the English or German meaning. Change the language in the top bar to request the other translation. Select **Hide translation** to practise reading without it.
 
-Russian is experimental on this small model. It can misunderstand the input, make grammar mistakes or mistranslate a reply. If it produces no usable Russian, Volna labels a prepared response **Practice phrase**. Local chat is text only. It keeps its own history in memory, translates on this device and limits **Words** to matching cards. Switching to API chat keeps the two conversations separate.
+Russian is experimental on this small model. It can misunderstand the input, make grammar mistakes or mistranslate a reply. If it produces no usable Russian, Volna labels a prepared response **Practice phrase**. Local chat supports voice and text. It keeps its own history in memory, translates on this device and limits **Words** to matching cards. Switching to API chat keeps the two conversations separate.
 
 ### API chat
 
-For a static build, use **Settings**. For Bun, copy `.env.example` to `.env`, set `OPENAI_API_KEY` for the three defaults and restart Bun. Choose **API chat** to use the configured chat provider. Voice input also needs ASR. For audible replies enable TTS. Settings shows the configured drivers. It cannot verify credentials or model access.
+For a static build, use **Settings**. For Bun, copy `.env.example` to `.env`, set `OPENAI_API_KEY` for the three defaults and restart Bun. Choose **API chat** to use the configured chat provider. You can keep both speech engines local. In that case the provider receives chat text, including partial hypotheses, and the microphone audio stays in the browser. Settings shows the configured drivers. It cannot verify credentials or model access.
 
 In a new chat, select **Practice** with the current lesson title for guided role-play. The teacher is prompted to open as the first speaker. You take the second role and can improvise in Russian by text or voice. The header shows your role. **New chat** clears the scene. The scripted lessons use fixed text, while the connected model generates the role-play replies.
 

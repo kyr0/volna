@@ -65,6 +65,7 @@ test("Silero confirms a turn before uploading pre-roll, bridges silence, and sto
   }
   const audio = frames(input, 48000, 128)
   const sent: Int16Array[] = []
+  const local: Int16Array[] = []
   const order: string[] = []
   let started = -1
   let index = 0
@@ -73,7 +74,8 @@ test("Silero confirms a turn before uploading pre-roll, bridges silence, and sto
       order.push("interrupt")
       started = index
     },
-    onFrame(frame) {
+    onFrame(frame, vad) {
+      local.push(vad)
       order.push("audio")
       sent.push(frame)
     },
@@ -99,6 +101,8 @@ test("Silero confirms a turn before uploading pre-roll, bridges silence, and sto
     expect(offset).toBeGreaterThan(0)
     expect(offset).toBeLessThan(started)
     expect(sent.every((pcm, i) => audio[offset + i]?.pcm === pcm)).toBe(true)
+    expect(local.length).toBe(sent.length)
+    expect(local.every((pcm, i) => audio[offset + i]?.vad === pcm)).toBe(true)
     expect(sent.length + offset).toBeLessThan(audio.length)
   } finally {
     gate.close()

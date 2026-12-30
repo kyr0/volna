@@ -1915,6 +1915,14 @@ body[data-page="vocab"] #panel .card-header {
   flex-direction: column;
   overflow: hidden;
 }
+#settings .dialog-body > * {
+  flex-shrink: 0;
+}
+#settings label:has(#auto-speak) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
 #settings .dialog-body {
   overflow-y: auto;
   min-height: 0;
@@ -1939,4 +1947,53 @@ body[data-page="vocab"] #panel .card-header {
 }
 #providers [role="alert"] {
   color: #a12727;
+}
+#speech-status:not(:empty) {
+  display: inline-block;
+  background: rgb(14 18 32 / 0.76);
+  color: white;
+  padding: 6px 12px;
+  border-radius: 1rem;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+#log [data-action^="listen-"] {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  color: var(--primary);
+  vertical-align: middle;
+}
+#log [data-action^="listen-"] svg {
+  width: 16px;
+  height: 16px;
+}
+#log .message-header {
+  align-items: center;
+}
+#voice-picker summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+#voice-options {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+@media (max-width: 480px) {
+  #transport .btn[data-action="mic"] {
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  #transport .btn[data-action="mic"] svg {
+    width: 17px !important;
+  }
+  #transport {
+    gap: 3px;
+  }
+  .chat-tools {
+    flex-wrap: wrap;
+  }
 }

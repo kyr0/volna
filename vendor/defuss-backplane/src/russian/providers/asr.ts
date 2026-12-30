@@ -3,7 +3,12 @@ import type { Configuration } from "./config.js"
 import { channel, maxAudio, parseEvent, post, sampleRate } from "./transport.js"
 
 type ASR = Configuration["asr"]
-export function transcribe(cfg: ASR, handlers: TranscriptionHandlers, signal: AbortSignal) {
+export function transcribe(
+  cfg: ASR,
+  handlers: TranscriptionHandlers,
+  signal: AbortSignal,
+  multilingual = false,
+) {
   signal.throwIfAborted()
   if (!cfg.ready) throw new Error("ASR is not configured.")
   const cancel = new AbortController()
@@ -23,7 +28,10 @@ export function transcribe(cfg: ASR, handlers: TranscriptionHandlers, signal: Ab
       handlers.error(error)
     },
   }
-  const recognizer = cfg.driver === "http" ? snapshots(cfg, events, active) : realtime(cfg, events, active)
+  const recognizer =
+    cfg.driver === "http"
+      ? snapshots(cfg, events, active, multilingual)
+      : realtime(cfg, events, active, multilingual)
   let length = 0,
     ended = false
   return {
@@ -43,7 +51,7 @@ export function transcribe(cfg: ASR, handlers: TranscriptionHandlers, signal: Ab
   }
 }
 
-function realtime(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal) {
+function realtime(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal, multilingual: boolean) {
   const standard = cfg.driver === "realtime"
   const pending: Uint8Array[] = []
   let ready = false,
@@ -55,7 +63,7 @@ function realtime(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal) 
       if (!standard) {
         socket.send({
           type: "start",
-          language: "ru",
+          ...(multilingual ? { languages: ["de", "en", "ru"] } : { language: "ru" }),
           model: cfg.model,
           sampleRate,
           format: "pcm_s16le",
@@ -63,11 +71,13 @@ function realtime(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal) 
         })
         return flush()
       }
-      const hints = cfg.model.startsWith("gpt-live-transcribe")
-        ? { languages: ["ru"], delay: "low" }
-        : cfg.model === "gpt-transcribe"
-          ? { languages: ["ru"] }
-          : { language: "ru" }
+      const hints = multilingual
+        ? {}
+        : cfg.model.startsWith("gpt-live-transcribe")
+          ? { languages: ["ru"], delay: "low" }
+          : cfg.model === "gpt-transcribe"
+            ? { languages: ["ru"] }
+            : { language: "ru" }
       socket.send({
         type: "session.update",
         session: {
@@ -168,7 +178,7 @@ function wave(chunks: Uint8Array<ArrayBuffer>[], length: number) {
 
 // Compatibility path for servers accepting only complete files. Coalesce pending snapshots.
 // A final upload preempts the draft so an older result can never overwrite the final one.
-function snapshots(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal) {
+function snapshots(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal, multilingual: boolean) {
   let draft: AbortController | undefined
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let length = 0,
@@ -183,7 +193,7 @@ function snapshots(cfg: ASR, events: TranscriptionHandlers, signal: AbortSignal)
       const form = new FormData()
       form.set("file", wave(chunks, length), "speech.wav")
       form.set("model", cfg.model)
-      form.set(cfg.model === "gpt-transcribe" ? "languages[]" : "language", "ru")
+      if (!multilingual) form.set(cfg.model === "gpt-transcribe" ? "languages[]" : "language", "ru")
       const response = await post("ASR", cfg, form, AbortSignal.any([signal, request.signal]))
       const decoder = new TextDecoder()
       let body = ""

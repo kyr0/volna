@@ -1,3 +1,5 @@
+import { speechLibrary, voiceKey } from "./local/speech"
+import { languages } from "./local/language"
 import type { Turn } from "./local/tutor"
 import { browser } from "./runtime"
 import { Dialogue, teachers, version, type Teacher } from "./learning/dialogue"
@@ -137,7 +139,11 @@ export const s = {
   choiceHint: localStorage.getItem("choiceHint") !== "hide",
   line: 0,
   translations: localStorage.getItem("translations") !== "false",
-  cache: localStorage.getItem("cache") === "yes",
+  audio:
+    localStorage.getItem("volna:audio") ?? (localStorage.getItem("cache") === "yes" ? "local" : "device"),
+  input: localStorage.getItem("volna:input") ?? "device",
+  speechStatus: "",
+  autoSpeak: localStorage.getItem("volna:autoSpeak") !== "no",
   silence: [10, 16, 25].find((n) => String(n) === localStorage.getItem("silenceFrames")) ?? 16,
   providers: undefined as Providers["status"] | undefined,
   reviews: new Map<string, Review>(),
@@ -276,15 +282,9 @@ export function stage() {
       : isChat && !s.messages.length
         ? t("Let’s talk!", "Lass uns reden!")
         : ""
-  if (isChat && s.local) {
-    const gloss = s.messages.at(-1)
-    const native = gloss && !gloss.hidden ? gloss.translations?.[s.lang] : sub
-    set(
-      "#overlay",
-      `<div id="subtitles"><div lang="ru" id="russian">${esc(ru)}</div>${native ? `<span class="local-sub" lang="${s.lang}">${esc(native)}</span>` : ""}</div><div id="transport" class="flex items-center justify-center">${badge("LFM2.5 · 230M")}</div>`,
-    )
-    return
-  }
+  const gloss = isChat && s.local ? s.messages.at(-1) : undefined
+  const subtitle = gloss && !gloss.hidden ? gloss.translations?.[s.lang] : sub
+  const setup = isChat && s.local && s.model !== "ready"
   const prev = ib(
     "prev",
     "SkipBack",
@@ -317,9 +317,9 @@ export function stage() {
   )
   set(
     "#overlay",
-    `<div id="subtitles"><div lang="${hide ? s.lang : "ru"}" id="russian">${esc(ru)}</div>${sub ? btn(reference ? "hear-reference" : "translate", esc(sub) + (isChat ? "" : icon("Volume2")), "ghost", isChat ? "disabled" : "") : ""}</div>
+    `<div id="speech-status" role="status">${esc(s.speechStatus)}</div><div id="subtitles"><div lang="${hide ? s.lang : "ru"}" id="russian">${esc(ru)}</div>${isChat && subtitle ? `<span class="local-sub" lang="${s.lang}">${esc(subtitle)}</span>` : subtitle ? btn(reference ? "hear-reference" : "translate", esc(subtitle) + (isChat ? "" : icon("Volume2")), "ghost", isChat ? "disabled" : "") : ""}</div>
  ${isLesson ? `<div id="track"><progress class="progress" max="${lesson().lines.length}" value="${s.line + 1}" data-size="xs" aria-label="Line"></progress><span>${s.line + 1} / ${lesson().lines.length}</span></div>` : ""}
- <div id="transport" class="flex items-center justify-between">${speed}<div class="flex items-center gap-3">${isLesson ? prev + play + next : isChat ? mic + (!s.recording && (s.busy || s.playing) ? ib("stop", "Square", t("Stop reply", "Antwort stoppen")) : "") : p ? play : ""}</div>${volume}</div>`,
+ <div id="transport" class="flex items-center justify-between">${speed}<div class="flex items-center gap-3">${isLesson ? prev + play + next : isChat ? (setup ? badge("LFM2.5 · 230M") : mic + (!s.recording && (s.busy || s.playing) ? ib("stop", "Square", t("Stop reply", "Antwort stoppen")) : "")) : p ? play : ""}</div>${volume}</div>`,
   )
 }
 function options(includeLesson = false) {
@@ -402,18 +402,24 @@ export function dialogs() {
     btn(a, text + (chosen ? icon("Check") : ""), chosen ? "secondary" : "ghost", "data-dialog-close")
   const providers = s.providers
   const lines = [
-    [t("Russian ASR", "Russische ASR"), providers?.asrReady, providers?.asr],
+    [t("Speech recognition", "Spracherkennung"), providers?.asrReady, providers?.asr],
     ["Chat", providers?.chatReady, providers?.chat],
     [t("Speech", "Stimme"), providers?.ttsReady, providers?.tts],
   ]
-  const settings = `<label class="label" for="audio">${t("Lesson audio", "Lektionsaudio")}</label>
- <select id="audio" class="select"><option value="auto" ${s.cache ? "" : "selected"}>${t("Live TTS when configured", "Live-TTS, wenn eingerichtet")}</option><option value="local" ${s.cache ? "selected" : ""}>${t("Offline recordings", "Offline-Aufnahmen")}</option></select>
+  const settings = `<label class="label" for="speech-input">${t("Voice input", "Spracheingabe")}</label>
+ <select id="speech-input" class="select"><option value="device" ${s.input === "device" ? "selected" : ""}>TinyASR · ${t("Prefer Russian", "Russisch bevorzugen")}</option><option value="ru" ${s.input === "ru" ? "selected" : ""}>TinyASR · ${t("Russian only", "Nur Russisch")}</option><option value="api" ${s.input === "api" ? "selected" : ""}>ASR · API</option><option value="record" ${s.input === "record" ? "selected" : ""}>${t("Record only · practice", "Nur aufnehmen · Übungen")}</option></select>
+ <label class="label" for="audio">${t("Read aloud", "Vorlesen")}</label>
+ <select id="audio" class="select"><option value="device" ${s.audio === "device" ? "selected" : ""}>Vanya / Kitten · ${t("On device", "Auf dem Gerät")}</option><option value="auto" ${s.audio === "auto" ? "selected" : ""}>TTS · API</option><option value="local" ${s.audio === "local" ? "selected" : ""}>${t("Recordings for lessons and cards", "Aufnahmen für Lektionen und Karten")}</option></select>
+ <label class="label"><input class="switch" type="checkbox" id="auto-speak" ${s.autoSpeak ? "checked" : ""}>${t("Read chat replies automatically", "Chatantworten automatisch vorlesen")}</label>
+ <details id="voice-picker"><summary>${t("Local voices", "Lokale Stimmen")} · ${teachers[s.teacher][s.lang]}</summary><div id="voice-options"></div></details>
+ <p>${t("On-device chat always uses local speech. First use downloads models from Hugging Face. Microphone ≈36 MB for Russian practice or ≈68 MB for multilingual chat. Speech ≈58 MB for Russian, 11 MB for German and 23 MB for English.", "Lokaler Chat nutzt immer lokale Sprache. Modelle kommen beim ersten Einsatz von Hugging Face. Mikrofon ca. 36 MB für Russisch oder 68 MB für mehrsprachigen Chat. Stimmen ca. 58 MB für Russisch, 11 MB für Deutsch und 23 MB für Englisch.")}</p>
  <label class="label" for="silence">${t("Pause to end a turn", "Pause bis zum Satzende")}</label>
  <select id="silence" class="select">${[10, 16, 25].map((n, i) => `<option value="${n}" ${s.silence === n ? "selected" : ""}>${[t("Fast", "Kurz"), t("Balanced", "Mittel"), t("Extra time", "Lang")][i]} · ${n * 32} ms</option>`).join("")}</select>
  <h3>${t("Voice services", "Sprachdienste")}</h3>
  ${lines.map(([label, ready, name]) => `<p class="service"><strong>${label}</strong>${badge(ready ? esc(String(name)) : t("Not configured", "Nicht eingerichtet"))}</p>`).join("")}
  ${browser ? browser.providerFields(s.lang) : ` <p>${t("Set OPENAI_API_KEY in .env and restart Bun, or set your own ASR_URL, LLM_URL and TTS_URL. See PROVIDERS.md.", "OPENAI_API_KEY in .env setzen und Bun neu starten. Eigene Endpunkte über ASR_URL, LLM_URL und TTS_URL einrichten. Siehe PROVIDERS.md.")}</p>`}
- <p>${t("Silero detects speech on this device. Voice chat sends speech to ASR and text to your configured services. Partial transcripts can trigger billable requests. All tutor voices are AI-generated.", "Silero erkennt Sprache lokal. Im Sprachchat gehen Sprache und Text an die konfigurierten Dienste. Zwischenergebnisse können Kosten auslösen. Alle Stimmen sind KI-generiert.")}</p>
+ <p>${t("Silero detects speech on this device. API chat sends text to the configured model. API speech services receive audio or text when selected. Partial transcripts can trigger billable requests. All tutor voices are AI-generated.", "Silero erkennt Sprache lokal. Im API-Chat erhält das Modell Text. Ausgewählte API-Sprachdienste erhalten Audio oder Text. Zwischenergebnisse können Kosten auslösen. Alle Stimmen sind KI-generiert.")}</p>
+ <p class="credits"><a href="tts/licenses/Dialogs-OpenRAIL.txt" target="_blank" rel="noreferrer">Vanya OpenRAIL</a> · <a href="tts/licenses/README.txt" target="_blank" rel="noreferrer">TTS</a> · <a href="tts/source.tar.gz" download>eSpeak GPL</a> · <a href="asr/source.tar.gz" download>TinyASR</a> · <a href="lid-notice.txt" target="_blank" rel="noreferrer">defuss-lid</a></p>
  <p class="credits">${t("Illustrations adapted from", "Illustrationen nach")} <a href="https://github.com/jdecked/twemoji" rel="noreferrer" target="_blank">Twemoji</a> © Twitter &amp; contributors · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></p>`
   set(
     "#dialogs",
@@ -431,6 +437,33 @@ export function dialogs() {
       ) +
       modal("settings", t("Settings", "Einstellungen"), settings),
   )
+  const picker = document.querySelector<HTMLDetailsElement>("#voice-picker")!
+  picker.ontoggle = async () => {
+    if (!picker.open) return
+    try {
+      const { voices, speakers } = await speechLibrary()
+      if (!picker.isConnected) return
+      const defaults = s.teacher === "anya" ? "F" : "M"
+      set(
+        "#voice-options",
+        languages
+          .map((lang) => {
+            const key = voiceKey(s.teacher, lang)
+            const current = localStorage.getItem(key)
+            const names = voices[lang]
+              .map(
+                (name) =>
+                  `<option value="${esc(name)}" ${name === current ? "selected" : ""}>${esc(name)}</option>`,
+              )
+              .join("")
+            return `<label class="label" for="voice-${lang}">${lang.toUpperCase()}</label><select class="select" id="voice-${lang}" data-voice="${key}"><option value="">Auto · ${speakers[lang][defaults][0]}</option>${names}</select>`
+          })
+          .join(""),
+      )
+    } catch {
+      notify(t("Voice list unavailable.", "Stimmen nicht verfügbar."))
+    }
+  }
   browser?.bindProviders(() => location.reload())
 }
 function lines() {
@@ -468,9 +501,10 @@ function lines() {
       const replay = reply.audio
         ? ib("take-" + idx, "Headphones", t("Replay my voice", "Aufnahme anhören"), busy ? "disabled" : "")
         : ""
-      const missing = s.providers?.asrReady
-        ? t("No words recognized", "Nichts erkannt")
-        : t("Recorded locally · ASR off", "Lokal aufgenommen · ASR aus")
+      const missing =
+        s.input !== "record"
+          ? t("No words recognized", "Nichts erkannt")
+          : t("Recorded locally · ASR off", "Lokal aufgenommen · ASR aus")
       rows.push(`<div class="session-item reply" data-message-id="reply-${idx}" key="reply-${idx}" data-match="${reply.matched}"><div class="message" data-align="end">
     <div class="message-content">
       <div class="message-header"><span class="message-name">${label}</span>${reply.matched ? icon("CheckCircle2") : ""}</div>
@@ -609,7 +643,7 @@ function voiceControls() {
     : ""
   return `<div class="speak-actions">${mic}${replay}</div>
   ${s.live ? '<progress class="progress" id="level" max="1" value="0" aria-label="Microphone"></progress>' : ""}
-  ${s.heard ? `<p id="heard" role="status">${esc(s.heard)}</p>` : !s.providers?.asrReady ? `<small>${t("Local recording · compare by ear", "Lokale Aufnahme · selbst vergleichen")}</small>` : ""}`
+  ${s.heard ? `<p id="heard" role="status">${esc(s.heard)}</p>` : s.input === "record" ? `<small>${t("Local recording · compare by ear", "Lokale Aufnahme · selbst vergleichen")}</small>` : ""}`
 }
 
 function typingField(prompt: string) {
@@ -741,7 +775,7 @@ function modelSetup() {
         : (s.modelError ? `<p role="alert">${esc(s.modelError)}</p>` : "") +
           btn("load-model", icon("Download") + label, "default")
     }
-    <small>${t("Text chat · Russian is experimental. Check translations.", "Textchat · Russisch ist experimentell. Prüfe Übersetzungen.")}</small>
+    <small>${t("Voice and text · Russian is experimental. Check translations.", "Sprache und Text · Russisch ist experimentell. Prüfe Übersetzungen.")}</small>
     ${!loading && s.modelCached ? btn("clear-model", t("Remove download", "Download entfernen"), "ghost") : ""}
   </div>`
 }
@@ -762,14 +796,17 @@ function exchange(m: Turn, i: number) {
           `aria-expanded="${!!translated}" data-size="sm" ${m.translating || s.busy ? "disabled" : ""}`,
         )
       : ""
+  const listen = (target: string, label: string) =>
+    ib("listen-" + target + "-" + i, "Volume2", label, s.recording || s.busy ? "disabled" : "")
+  const read = m.reply && !m.failed ? listen("reply", t("Read reply aloud", "Antwort vorlesen")) : ""
   const name = teachers[m.teacher][s.lang]
   const note = m.practice ? `<small>${t("Practice phrase", "Übungssatz")}</small>` : ""
   return `<div class="exchange" key="turn-${i}">
-    <div class="message" data-align="end"><div class="message-content"><div class="bubble" data-align="end" data-variant="tinted"><p class="bubble-content" dir="auto">${esc(m.user) || "…"}</p></div></div></div>
+    <div class="message" data-align="end"><div class="message-content"><div class="bubble" data-align="end" data-variant="tinted"><p class="bubble-content" dir="auto" ${m.language ? `lang="${m.language}"` : ""}>${esc(m.user) || "…"}</p></div></div></div>
     <div class="message"><div class="message-content">
-    <div class="message-header"><span class="message-name">${name}</span>${note}</div>
+    <div class="message-header"><span class="message-name">${name}</span>${note}${read}</div>
     <div class="bubble" data-variant="secondary"><div class="bubble-content">
-    <p lang="ru">${esc(m.reply) || (m.failed ? t("Reply stopped", "Antwort gestoppt") : "…")}</p>${translated ? `<p lang="${s.lang}">${esc(translated)}</p>` : ""}
+    <p lang="ru">${esc(m.reply) || (m.failed ? t("Reply stopped", "Antwort gestoppt") : "…")}</p>${translated ? `<p lang="${s.lang}">${esc(translated)}${listen("gloss", t("Read translation aloud", "Übersetzung vorlesen"))}</p>` : ""}
     </div></div>${translation}</div></div>
   </div>`
 }
@@ -779,7 +816,7 @@ export function transcript(follow = true) {
   const ready = s.local ? s.model === "ready" : s.providers?.chatReady
   const html = s.messages.map(exchange).join("")
   const welcome = `<div id="intro">${icon("MessagesSquare")}<h3>${t("Talk to ", "Sprich mit ") + teachers[s.teacher][s.lang]}</h3>
- <p>${s.local ? t("Write in any language. I’ll reply in simple Russian.", "Schreib in deiner Sprache. Ich antworte auf einfachem Russisch.") : ready ? t("Start in Russian, or pick a topic below.", "Beginne auf Russisch oder wähle ein Thema.") : t("Connect a chat provider in Settings or choose on-device chat.", "Wähle den lokalen Chat oder richte einen Anbieter in den Einstellungen ein.")}</p>
+ <p>${s.local ? t("Type in any language or speak Russian, English or German. I’ll reply in simple Russian.", "Schreib in deiner Sprache oder sprich Russisch, Englisch oder Deutsch. Ich antworte auf einfachem Russisch.") : ready ? t("Start in Russian, or pick a topic below.", "Beginne auf Russisch oder wähle ein Thema.") : t("Connect a chat provider in Settings or choose on-device chat.", "Wähle den lokalen Chat oder richte einen Anbieter in den Einstellungen ein.")}</p>
  ${ready ? btn("roleplay", icon("MessagesSquare") + t("Practice", "Üben") + " · " + lesson()[s.lang], "secondary") + ["Как прошёл твой день?", "Я хочу путешествовать."].map((x, i) => btn("topic-" + i, x, "outline")).join("") : btn("setup", icon("Settings2") + t("Connection settings", "Verbindungen"), "secondary")}</div>`
   set("#log", s.local && !ready ? modelSetup() : html || welcome)
   if (follow) log.scrollTop = log.scrollHeight
@@ -801,7 +838,7 @@ function chat() {
     <option value="api" ${!s.local ? "selected" : ""}>${t("API chat", "API-Chat")}</option></select>`
   const info = s.local
     ? ready
-      ? ib("unload-model", "Power", t("Unload model", "Modell entladen"))
+      ? (s.live ? badge(live) : "") + ib("unload-model", "Power", t("Unload model", "Modell entladen"))
       : badge("WebGPU")
     : badge(live)
   return `<div class="card-header chat-head">${engine}<div class="chat-tools">${learn}${info}</div></div>

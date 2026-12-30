@@ -8,7 +8,10 @@ let translation: AbortController | undefined
 let progress: LoadProgress | undefined
 
 function refresh() {
-  if (s.page === "chat" && s.local) panel()
+  if (s.page === "chat" && s.local) {
+    stage()
+    panel()
+  }
 }
 
 export async function checkCache() {
@@ -119,11 +122,60 @@ export async function removeModel() {
   refresh()
 }
 
-export async function answer(turn: Turn, signal: AbortSignal) {
+// Start the GPU on the first hypothesis. Do not speak or display a speculative
+// answer until the VAD endpoint and final recognition confirm the same input.
+function propose(turn: Turn, signal: AbortSignal) {
   if (!model) throw new Error("No model loaded")
-  const history = s.messages.slice(0, -1)
+  const input = turn.user
+  const owner = new AbortController()
+  let latest = "",
+    output: ((text: string) => void) | undefined
+  const result = model.reply(
+    s.messages.slice(0, -1),
+    input,
+    turn.teacher,
+    s.scenario,
+    AbortSignal.any([signal, owner.signal]),
+    (text) => {
+      latest = text
+      output?.(text)
+    },
+  )
+  // An abandoned hypothesis may reject before final recognition arrives.
+  void result.catch(() => {})
+  return {
+    turn,
+    input,
+    owner,
+    commit(update: (text: string) => void) {
+      output = update
+      if (latest) update(latest)
+      return result
+    },
+  }
+}
+let candidate: ReturnType<typeof propose> | undefined
+let next = 0
+export function speculate(turn: Turn, signal: AbortSignal) {
+  if (!model || !turn.user || signal.aborted || (candidate?.turn === turn && candidate.input === turn.user))
+    return
+  if (candidate?.turn === turn && performance.now() < next) return
+  candidate?.owner.abort()
+  next = performance.now() + 360
+  candidate = propose(turn, signal)
+}
+
+export async function answer(turn: Turn, signal: AbortSignal, speak: (text: string) => void) {
   try {
-    const result = await model.reply(history, turn.user, turn.teacher, s.scenario, signal, (text) => {
+    let draft = candidate
+    candidate = undefined
+    if (draft?.turn !== turn || draft.input !== turn.user) {
+      draft?.owner.abort()
+      draft = propose(turn, signal)
+    }
+    const result = await draft.commit((text) => {
+      if (signal.aborted) return
+      speak(text)
       turn.reply = text
       transcript()
       const subtitle = document.getElementById("russian")

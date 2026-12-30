@@ -122,6 +122,11 @@ try {
     view.on("pageerror", (err) => faults.push(err.message))
     await view.goto(base)
     await view.waitForSelector("#avatar[data-teacher=anya] canvas", { timeout: 45000 })
+    await view.locator('[data-action="settings"]').click()
+    assert.equal(await view.inputValue("#speech-input"), "device")
+    assert.equal(await view.inputValue("#audio"), "device")
+    await view.selectOption("#audio", "local")
+    await view.keyboard.press("Escape")
     await view.selectOption("#teacher", "maxim")
     await view.waitForSelector("#avatar[data-teacher=maxim] canvas", { timeout: 45000 })
     await view.locator('[data-action="line-0"]').click()
@@ -171,6 +176,7 @@ try {
   assert.equal(await page.locator(".line .phrasing span").count(), 0)
   await page.locator("#translation").check()
   await click("settings")
+  await page.selectOption("#speech-input", "api")
   await page.locator("#audio").selectOption("local")
   await page.locator("#silence").selectOption("25")
   await page.keyboard.press("Escape")
@@ -230,6 +236,9 @@ try {
   assert(!assets.some((r) => r.endsWith("/silero_vad.onnx")))
   assert(assets.some((r) => r.endsWith("/ort-wasm-simd-threaded.wasm")))
   await click("take-0")
+  await click("settings")
+  await page.selectOption("#audio", "auto")
+  await page.keyboard.press("Escape")
   await click("chat")
   await page.locator("#message").fill("<b>Привет</b>")
   await page.locator("#message").press("Enter")
@@ -239,10 +248,14 @@ try {
   assert(!(await page.locator("#log").innerText()).includes("[happy]"))
   await click("mic")
   await page.waitForFunction(
-    () =>
+    (recognition) =>
       document.querySelectorAll(".exchange").length >= 2 &&
-      document.querySelector(".exchange:last-child p[lang=ru]")?.textContent?.includes("Как дела?"),
-    undefined,
+      document.querySelector('.exchange:last-child .message[data-align="end"] p[lang=ru]')?.textContent ===
+        recognition &&
+      document
+        .querySelector(".exchange:last-child .message:last-child p[lang=ru]")
+        ?.textContent?.includes("Как дела?"),
+    recognition,
     { timeout: 35000 },
   )
   await click("mic")
@@ -271,10 +284,16 @@ try {
   await click("study")
   assert.equal(await page.locator("#scope").inputValue(), "lesson")
   assert.equal(await page.locator("#flash h2").innerText(), "на пианино")
+  await click("settings")
+  await page.selectOption("#audio", "local")
+  await page.keyboard.press("Escape")
   await click("listen-free-piano-w0")
   await page.waitForFunction(() =>
     performance.getEntriesByType("resource").some((r) => r.name.endsWith("free-piano-w0-ru.mp3")),
   )
+  await click("settings")
+  await page.selectOption("#audio", "auto")
+  await page.keyboard.press("Escape")
   await click("chat")
   await click("roleplay")
   await page.waitForFunction(() => document.querySelector("#log")!.textContent!.includes("Как дела?"))
@@ -300,6 +319,10 @@ try {
     await fallback.goto(base)
     await primeSilero(fallback)
     await fallback.waitForSelector("#avatar img")
+    await fallback.locator('[data-action="settings"]').click()
+    await fallback.selectOption("#speech-input", "api")
+    await fallback.selectOption("#audio", "auto")
+    await fallback.keyboard.press("Escape")
     await fallback.locator('[data-action="line-0"]').click()
     await fallback.waitForSelector('[data-icon="Pause"]')
     await fallback.waitForSelector('[data-icon="Play"]', { timeout: 10000 })

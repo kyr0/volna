@@ -1,5 +1,5 @@
 import { lessons, roles, moods, type Native, type Lesson } from "../../../../src/learning/content.js"
-import type { Providers, Message, Teacher } from "./providers/index.js"
+import type { Providers, Message, Teacher, TranscriptionHandlers } from "./providers/index.js"
 import { emotions } from "./emotion.js"
 import { synthesis, type Output } from "./synthesis.js"
 
@@ -54,7 +54,9 @@ export function session(providers: Providers, send: Send) {
   let current = 0
   let cancel = new AbortController()
   let asr: ReturnType<Providers["asr"]> | undefined
+  let browserASR: Pick<TranscriptionHandlers, "partial" | "final"> | undefined
   function stop() {
+    browserASR = undefined
     cancel.abort()
     asr = undefined
   }
@@ -72,6 +74,23 @@ export function session(providers: Providers, send: Send) {
     if (!Number.isSafeInteger(msg.id) || msg.id < 1 || msg.id > 0xffffffff) throw new TypeError("Invalid id.")
     if (msg.type === "cancel") {
       if (current === msg.id) stop()
+      return
+    }
+    if (msg.type === "transcript") {
+      // A late worker update must never cancel or append to a newer turn.
+      if (msg.id !== current || !browserASR) return
+      if (
+        typeof msg.text !== "string" ||
+        msg.text.length > 2000 ||
+        typeof msg.final !== "boolean" ||
+        !["ru", "en", "de"].includes(msg.language)
+      )
+        throw new TypeError("Invalid transcript.")
+      if (msg.final) {
+        const { final } = browserASR
+        browserASR = undefined
+        final(msg.text)
+      } else browserASR.partial(msg.text)
       return
     }
     if (msg.type === "end") {
@@ -152,13 +171,16 @@ export function session(providers: Providers, send: Send) {
         history.push(user, { role: "assistant", content: answer.trim() })
         if (history.length > 20) history.splice(0, 2)
       }
-      const audio = synthesis(providers, lang, aborted, receive, teacher)
+      const audio =
+        msg.browserTTS === true || !providers.status.ttsReady
+          ? undefined
+          : synthesis(providers, lang, aborted, receive, teacher)
       const parse = emotions(
-        (m) => (providers.status.ttsReady ? audio.tone(m) : receive({ type: "mood", mood: m })),
+        (m) => (audio ? audio.tone(m) : receive({ type: "mood", mood: m })),
         (part) => {
           answer += part
           receive({ type: "delta", text: part })
-          audio.write(part)
+          audio?.write(part)
         },
       )
       void (async () => {
@@ -174,7 +196,7 @@ export function session(providers: Providers, send: Send) {
           }
           parse.finish()
           if (!answer.trim()) throw new Error("Empty reply.")
-          await audio.end()
+          if (audio) await audio.end()
           if (aborted.aborted) return
           completed = true
           if (committed) remember()
@@ -215,33 +237,39 @@ export function session(providers: Providers, send: Send) {
       finalize(msg.text)
       return
     }
-    if (!providers.status.asrReady) throw new Error("ASR is not configured.")
     function speculate() {
       timer = undefined
       if (!latest || signal.aborted) return
       next = performance.now() + 360
       candidate = propose(latest, false)
     }
+    function partial(text: string) {
+      if (signal.aborted || latest === text.trim()) return
+      latest = text.trim()
+      emit({ type: "partial", text: latest })
+      candidate?.abort()
+      candidate = undefined
+      if (!timer) {
+        const ms = next - performance.now()
+        if (ms <= 0) speculate()
+        else timer = setTimeout(speculate, ms)
+      }
+    }
+    if (msg.browserASR === true) {
+      browserASR = { partial, final: finalize }
+      return
+    }
+    if (!providers.status.asrReady) throw new Error("ASR is not configured.")
     asr = providers.asr(
       {
-        partial(text) {
-          if (signal.aborted || latest === text.trim()) return
-          latest = text.trim()
-          emit({ type: "partial", text: latest })
-          candidate?.abort()
-          candidate = undefined
-          if (!timer) {
-            const ms = next - performance.now()
-            if (ms <= 0) speculate()
-            else timer = setTimeout(speculate, ms)
-          }
-        },
+        partial,
         final: finalize,
         error(e) {
           if (!signal.aborted) fail(e)
         },
       },
       signal,
+      msg.multilingual === true,
     )
   }
   return {

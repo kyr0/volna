@@ -65,6 +65,7 @@ export const spokenLines = (l: Lesson) =>
   l.id === "hello" ? [...l.lines, version(l.lines[0], "maxim")] : l.lines
 export const phrases = [...lessons.flatMap(spokenLines), ...words]
 const byForm = new Map(words.map((p) => [p.ru.normalize("NFC").toLowerCase(), p]))
+export const isVocabularyForm = (text: string) => byForm.has(text.normalize("NFC").toLowerCase())
 const examples = new Map<string, { lesson: Lesson; line: Phrase }[]>()
 const spoken = new Map<Lesson, Phrase[]>()
 

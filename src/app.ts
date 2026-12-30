@@ -1,5 +1,12 @@
+import { readViaAPI } from "./voice/api-readout"
+import { Recognizer } from "./local/asr"
+import { identify, type Language } from "./local/language"
+import { synthesize, Sentences } from "./local/speech"
+import type { Teacher } from "./learning/dialogue"
+import type { Mood } from "./learning/content"
 import {
   answer,
+  speculate,
   cancelTranslation,
   checkCache,
   loadModel,
@@ -52,6 +59,97 @@ let frames: Int16Array[] = [],
   activeCapture = 0,
   target: Phrase | undefined
 let pendingSpeech = false
+let spoken: Sentences | undefined
+let queued = Promise.resolve()
+const deviceVoice = () => s.local || s.audio !== "auto"
+
+function speechStatus(status: string) {
+  s.speechStatus = status
+  const el = document.getElementById("speech-status")
+  if (el) el.textContent = status
+}
+
+async function speakLocal(
+  text: string,
+  teacher: Teacher,
+  mood: Mood,
+  signal: AbortSignal,
+  language?: Language,
+) {
+  signal.throwIfAborted()
+  speechStatus(t("Preparing speech…", "Stimme wird vorbereitet…"))
+  try {
+    const audio = await synthesize(
+      text,
+      teacher,
+      signal,
+      (event) => {
+        if (signal.aborted) return
+        if (event.stage === "loading" && event.total)
+          speechStatus(
+            t("Loading voice · ", "Stimme laden · ") + Math.round((100 * event.loaded) / event.total) + "%",
+          )
+        else speechStatus(t("Preparing speech…", "Stimme wird vorbereitet…"))
+      },
+      language,
+    )
+    signal.throwIfAborted()
+    player.mood(mood)
+    player.synthesized(audio.samples, audio.sampleRate)
+    s.playing = true
+    stage()
+  } finally {
+    if (!signal.aborted) speechStatus("")
+  }
+}
+
+function reader(teacher: Teacher, language?: Language) {
+  const signal = job.signal
+  const local = deviceVoice()
+  let failed = false
+  return new Sentences((text, mood) => {
+    if (!signal.aborted && !s.playing) {
+      s.playing = true
+      stage()
+    }
+    queued = queued
+      .then(async () => {
+        if (signal.aborted || failed) return
+        if (local) await speakLocal(text, teacher, mood, signal, language)
+        else {
+          const lang = language ?? (await identify(text))
+          if (!lang) throw new Error("Unidentified speech")
+          signal.throwIfAborted()
+          player.mood(mood)
+          await readViaAPI(text, lang, teacher, mood, signal, (samples) => {
+            if (!s.playing) {
+              s.playing = true
+              stage()
+            }
+            player.pcm(samples)
+          })
+        }
+      })
+      .catch(() => {
+        failed = true
+        if (!signal.aborted)
+          notify(
+            t(
+              "Speech unavailable. Check your connection or voice settings.",
+              "Stimme nicht verfügbar. Prüfe Verbindung und Spracheinstellungen.",
+            ),
+          )
+      })
+  })
+}
+async function drain(text: string) {
+  const turn = id
+  spoken?.update(text, true)
+  spoken = undefined
+  await queued
+  if (turn === id) finish()
+}
+
 const link = voice(
   receive,
   (incoming, pcm) => {
@@ -63,7 +161,7 @@ const link = voice(
     player.pcm(pcm)
   },
   () => {
-    if (pendingSpeech || mic) {
+    if (pendingSpeech || (mic && s.input === "api" && !(s.local && s.page === "chat"))) {
       stopMic()
       stop()
       render()
@@ -80,6 +178,9 @@ function stop() {
   target = undefined
   s.checking = false
   job.abort()
+  spoken = undefined
+  queued = Promise.resolve()
+  speechStatus("")
   player.stop()
   if (pendingSpeech) link.send({ type: "cancel", id })
   pendingSpeech = false
@@ -195,7 +296,7 @@ function finish() {
   player.finish(() => {
     if (turn !== id) return
     pendingSpeech = s.playing = s.busy = s.paused = false
-    if (s.page === "lessons") panel()
+    if (s.page === "lessons" || s.page === "chat") panel()
     stage()
   })
 }
@@ -233,22 +334,26 @@ function receive(ev: Update) {
         } else panel()
       } else if (exchange) {
         exchange.user = ev.text
+        if (ev.type === "final" && !exchange.language) void classifyInput(exchange, ev.text, job.signal)
         transcript()
       }
       break
     case "delta":
       if (exchange) {
         exchange.reply += ev.text
+        spoken?.update(exchange.reply)
         transcript()
         df$("#russian").text(exchange.reply)
       }
       break
     case "mood":
-      if (!s.providers?.ttsReady) avatar?.setEmotion(ev.mood)
+      if (spoken) spoken.tone(ev.mood)
+      else if (!s.providers?.ttsReady || !s.autoSpeak) avatar?.setEmotion(ev.mood)
       else player.mood(ev.mood)
       break
     case "done":
-      finish()
+      if (spoken && exchange) void drain(exchange.reply)
+      else finish()
       break
   }
 }
@@ -256,21 +361,24 @@ async function say(p: Phrase, lang: Native | "ru" = "ru") {
   stopMic()
   stop()
   const turn = id
-  if (p.image && (!s.providers?.ttsReady || s.cache)) {
-    stage()
-    return notify(
-      t(
-        "New chat words need live TTS in Settings.",
-        "Neue Chatwörter benötigen Live-TTS in den Einstellungen.",
-      ),
-    )
-  }
   s.playing = true
   stage()
   try {
     await player.ready()
     if (turn !== id) return
-    if (s.providers?.ttsReady && !s.cache) {
+    if (s.audio === "device" || (p.image && s.audio === "local")) {
+      try {
+        await speakLocal(p[lang], s.teacher, p.mood, job.signal, lang)
+      } catch (error) {
+        if (turn !== id || p.image) throw error
+        notify(
+          t("Voice unavailable. Playing the recording.", "Stimme nicht verfügbar. Aufnahme wird abgespielt."),
+        )
+        player.mood(p.mood)
+        await player.cached("voice/" + clip(p, lang, s.teacher), job.signal)
+      }
+      if (turn === id) finish()
+    } else if (s.providers?.ttsReady && s.audio === "auto") {
       await link.ready()
       if (turn !== id) return
       pendingSpeech = true
@@ -335,15 +443,38 @@ async function replay(audio: Int16Array[]) {
   stage()
   finish()
 }
+async function classifyInput(turn: import("./local/tutor").Turn, text: string, signal: AbortSignal) {
+  const lang = await identify(text).catch(() => undefined)
+  if (lang && !signal.aborted && turn.user === text) {
+    turn.language = lang
+    transcript(false)
+  }
+}
 function chatTurn(text = "") {
   stop()
   s.busy = true
   s.messages.push({ user: text, reply: "", teacher: s.teacher })
+  const turn = s.messages.at(-1)!
+  if (text) void classifyInput(turn, text, job.signal)
   if (s.messages.length > 40) {
     const previous = s.messages.shift()!
     for (const form of tokens(previous.user + " " + previous.reply)) s.previousForms.add(form)
   }
   pendingSpeech = !s.local
+  if ((deviceVoice() || s.providers?.ttsReady) && s.autoSpeak && !player.muted) spoken = reader(s.teacher)
+}
+async function respondLocally() {
+  const turn = s.messages.at(-1)!
+  const signal = job.signal
+  await answer(turn, signal, (text) => spoken?.update(text))
+  if (!signal.aborted && !turn.complete) {
+    stop()
+    return
+  }
+  if (signal.aborted) return
+  if (!spoken && turn.complete)
+    avatar?.setEmotion(turn.reply.includes("?") ? "curious" : turn.reply.includes("!") ? "happy" : "neutral")
+  if (spoken && turn.complete) await drain(turn.reply)
 }
 async function sendChat(text: string) {
   if (!text.trim()) return
@@ -351,12 +482,17 @@ async function sendChat(text: string) {
     if (s.busy || s.model !== "ready") return
     chatTurn(text)
     render()
-    const turn = s.messages.at(-1)!
-    await answer(turn, job.signal)
-    if (turn.complete && s.page === "chat" && s.local && turn === s.messages.at(-1))
-      avatar?.setEmotion(
-        turn.reply.includes("?") ? "curious" : turn.reply.includes("!") ? "happy" : "neutral",
-      )
+    const signal = job.signal
+    if (spoken) {
+      try {
+        await player.ready()
+      } catch {
+        if (signal.aborted) return
+        spoken = undefined
+        notify(t("Audio unavailable. Continuing in text.", "Kein Ton. Weiter im Textchat."))
+      }
+    }
+    if (!signal.aborted) await respondLocally()
     return
   }
   if (!s.providers?.chatReady) return dialog("settings")
@@ -368,7 +504,15 @@ async function sendChat(text: string) {
   try {
     await Promise.all([player.ready(), link.ready()])
     if (turn === id)
-      link.send({ type: "chat", teacher: s.teacher, text, lang: s.lang, id, scene: s.scenario?.id })
+      link.send({
+        type: "chat",
+        browserTTS: true,
+        teacher: s.teacher,
+        text,
+        lang: s.lang,
+        id,
+        scene: s.scenario?.id,
+      })
   } catch {
     if (turn === id) {
       stop()
@@ -378,7 +522,6 @@ async function sendChat(text: string) {
   }
 }
 async function toggleMic() {
-  if (s.page === "chat" && s.local) return
   if (mic) {
     stopMic()
     stop()
@@ -387,41 +530,84 @@ async function toggleMic() {
   }
   const expected = s.page === "lessons" ? s.dialogue.expected : s.page === "vocab" ? s.current : undefined
   if (s.page !== "chat" && (!expected || s.checking)) return
+  const practice = !!expected
+  const localChat = !practice && s.local
+  if (localChat && s.model !== "ready") return
+  // Local chat must never inherit either API connection from a different mode.
+  const device = localChat || s.input === "device" || s.input === "ru" || (!practice && s.input === "record")
+  const remote = !device && s.input === "api"
+  if ((remote && !s.providers?.asrReady) || (!practice && !localChat && !s.providers?.chatReady))
+    return dialog("settings")
   if (s.page === "lessons") s.line = s.dialogue.turn + 1
   if (s.page === "vocab" && s.revealed) newAttempt()
-  const practice = !!expected,
-    remote = !!s.providers?.asrReady
-  if (!practice && (!remote || !s.providers?.chatReady)) {
-    dialog("settings")
-    return
-  }
   stop()
   const owner = (mic = new AbortController())
   const signal = owner.signal
+  const capture = new AbortController()
+  signal.addEventListener("abort", () => capture.abort(), { once: true })
   s.live = t("Starting mic…", "Mikro startet…")
   s.take = false
   s.heard = ""
   frames = []
   render()
-  function fail() {
+  function fail(error?: unknown) {
     if (signal.aborted) return
     stopMic()
     stop()
     render()
     notify(
-      t(
-        "Microphone unavailable. Check access and audio settings.",
-        "Mikrofon nicht verfügbar. Zugriff und Audioeinstellungen prüfen.",
-      ),
+      error instanceof DOMException && error.name === "NoMatchError"
+        ? t("No words recognized. Please try again.", "Keine Wörter erkannt. Versuche es erneut.")
+        : t(
+            "Could not start voice input. Check microphone access and model downloads.",
+            "Spracheingabe fehlgeschlagen. Prüfe Mikrofonzugriff und Modelldownloads.",
+          ),
     )
   }
+  // Serialize decoder start, preroll, live frames and flush. A new VAD onset
+  // interrupts playback synchronously, even while the old decoder drains.
+  let work = Promise.resolve()
+  let decoding = 0
+  let count = 0
+  function enqueue(task: () => void | Promise<void>) {
+    work = work.then(() => (signal.aborted ? undefined : task())).catch(fail)
+  }
+  function recognized(text: string, language: Language, final: boolean) {
+    if (signal.aborted || decoding !== id) return
+    if (practice) {
+      if (final) stopMic()
+      receive({ type: final ? "final" : "partial", text, id, mood: "neutral" })
+      return
+    }
+    const turn = s.messages.at(-1)!
+    turn.language = language
+    turn.user = text
+    transcript()
+    if (localChat) {
+      if (final) void respondLocally()
+      else speculate(turn, job.signal)
+    } else link.send({ type: "transcript", id, text, language, final })
+  }
+  const recognizer = device
+    ? new Recognizer({
+        update: (text, language) => recognized(text, language, false),
+        progress: (fraction) => {
+          if (!signal.aborted) speechStatus("TinyASR · " + Math.round(fraction * 100) + "%")
+        },
+        error: fail,
+      })
+    : undefined
+  signal.addEventListener("abort", () => recognizer?.dispose(), { once: true })
   try {
-    const [, , { startMic }] = await Promise.all([
-      player.ready(),
-      remote ? link.ready() : undefined,
+    if (device) speechStatus(t("Preparing TinyASR…", "TinyASR wird geladen…"))
+    const [{ startMic }] = await Promise.all([
       import("./voice/mic"),
+      player.ready(),
+      remote || (!localChat && !practice) ? link.ready() : undefined,
+      recognizer?.prepare(practice || s.input === "ru" ? "ru" : undefined),
     ])
     if (signal.aborted) return
+    speechStatus("Silero VAD…")
     await startMic(
       {
         onStart() {
@@ -432,9 +618,11 @@ async function toggleMic() {
             pendingSpeech = remote
           } else chatTurn()
           activeCapture = id
+          const current = id
+          count = 0
           s.recording = true
           s.live = t("Listening…", "Ich höre zu…")
-          if (remote)
+          if (remote || (!practice && !localChat))
             link.send({
               id,
               type: "start",
@@ -442,31 +630,60 @@ async function toggleMic() {
               practice,
               lang: s.lang,
               scene: practice ? undefined : s.scenario?.id,
+              browserASR: device,
+              browserTTS: true,
+              multilingual: !practice,
+            })
+          if (recognizer)
+            enqueue(() => {
+              decoding = current
+              return recognizer.start()
             })
           stage()
           panel()
         },
-        onFrame(pcm) {
+        onFrame(pcm, mono) {
           if (signal.aborted || activeCapture !== id) return
+          if (++count > 2800) return fail()
           if (practice) frames.push(pcm)
           if (remote) link.send(pcm)
-          if (frames.length > 2800) fail()
+          if (recognizer) enqueue(() => recognizer.push(Float32Array.from(mono, (v) => v / 32768)))
         },
         onEnd() {
           if (signal.aborted || activeCapture !== id) return
-          if (remote) link.send({ type: "end", id })
           activeCapture = 0
           s.recording = false
           if (practice) {
-            stopMic()
+            capture.abort()
             s.take = true
-            s.checking = remote
-            s.heard = remote
+            s.live = ""
+            s.checking = remote || device
+            s.heard = s.checking
               ? t("Checking…", "Prüfe…")
               : t("Recorded locally. Listen and compare.", "Lokal aufgenommen. Anhören und vergleichen.")
-            if (!remote && expected && s.page === "vocab") return finishSpeaking(expected)
-            if (!remote && s.page === "lessons") return submitReply("", frames)
+            if (!device) stopMic()
+            if (!s.checking && expected && s.page === "vocab") return finishSpeaking(expected)
+            if (!s.checking && s.page === "lessons") return submitReply("", frames)
           } else s.live = t("Mic on", "Mikro an")
+          if (remote) link.send({ type: "end", id })
+          if (recognizer)
+            enqueue(async () => {
+              try {
+                const { text, language } = await recognizer.finish()
+                if (!practice && !text.trim()) throw new DOMException("Empty transcript", "NoMatchError")
+                recognized(text, language, true)
+              } catch (error) {
+                if (!practice && error instanceof DOMException && error.name === "NoMatchError") {
+                  if (decoding === id && !signal.aborted) {
+                    stop()
+                    render()
+                    notify(t("I didn’t catch that. Try again.", "Bitte noch einmal sprechen."))
+                  }
+                  return
+                }
+                throw error
+              }
+            })
           panel()
           stage()
         },
@@ -476,20 +693,17 @@ async function toggleMic() {
         },
         onError: fail,
       },
-      signal,
+      capture.signal,
       s.silence,
     )
-    if (signal.aborted) return
-    s.live =
-      s.page === "vocab"
-        ? t("Listening…", "Ich höre zu…")
-        : practice
-          ? t("Say your reply", "Sprich deine Antwort")
-          : t("Mic on", "Mikro an")
+    if (signal.aborted || capture.signal.aborted) return
+    speechStatus("")
+    if (!s.recording)
+      s.live = practice ? t("Say your reply", "Sprich deine Antwort") : t("Mic on", "Mikro an")
     panel()
     stage()
-  } catch {
-    fail()
+  } catch (error) {
+    fail(error)
   }
 }
 async function sync() {
@@ -656,6 +870,30 @@ async function action(button: HTMLButtonElement) {
     }
     return reviewAction("save", p)
   }
+  const playback = /^listen-(reply|gloss)-(\d+)$/.exec(a)
+  if (playback && s.page === "chat") {
+    const turn = s.messages[Number(playback[2])]
+    const gloss = playback[1] === "gloss"
+    const text = gloss ? turn?.translations?.[s.lang] : turn?.reply
+    if (!text || s.recording || s.busy) return
+    stop()
+    const signal = job.signal
+    s.playing = true
+    stage()
+    try {
+      await player.ready()
+      if (signal.aborted) return
+      spoken = reader(turn.teacher, gloss ? s.lang : undefined)
+      await drain(text)
+    } catch {
+      if (!signal.aborted) {
+        stop()
+        render()
+        notify(t("Could not read this reply.", "Vorlesen fehlgeschlagen."))
+      }
+    }
+    return
+  }
   if (a.startsWith("listen-")) {
     const p = phrases.find((p) => p.id === a.slice(7)) ?? s.custom.find((p) => p.id === a.slice(7))
     if (p) {
@@ -671,6 +909,7 @@ async function action(button: HTMLButtonElement) {
       return loadModel(stop)
     case "unload-model":
     case "cancel-load":
+      stopMic()
       stop()
       unloadModel()
       return
@@ -770,6 +1009,7 @@ async function action(button: HTMLButtonElement) {
       await toggleMic()
       break
     case "stop":
+      if (s.recording) stopMic()
       stop()
       render()
       break
@@ -866,6 +1106,7 @@ df$(document).on("change", (event) => {
       s.teacher = teacher
       localStorage.setItem("teacher", teacher)
       render()
+      dialogs()
       void loadTeacher()
     }
   } else if (field.id === "topic") {
@@ -899,8 +1140,17 @@ df$(document).on("change", (event) => {
     localStorage.setItem("silenceFrames", field.value)
     if (mic) notify(t("Applies next time the mic starts.", "Gilt ab dem nächsten Mikrofonstart."))
   } else if (field.id === "audio") {
-    s.cache = field.value === "local"
-    localStorage.setItem("cache", s.cache ? "yes" : "no")
+    s.audio = field.value
+    localStorage.setItem("volna:audio", s.audio)
+  } else if (field.id === "speech-input") {
+    s.input = field.value
+    localStorage.setItem("volna:input", s.input)
+    if (mic) notify(t("Applies next time the mic starts.", "Gilt ab dem nächsten Mikrofonstart."))
+  } else if (field.id === "auto-speak") {
+    s.autoSpeak = field.checked
+    localStorage.setItem("volna:autoSpeak", s.autoSpeak ? "yes" : "no")
+  } else if (field.dataset.voice?.startsWith("volna:voice:")) {
+    localStorage.setItem(field.dataset.voice, field.value)
   }
 })
 df$(document).on("submit", (event) => {
